@@ -10,8 +10,8 @@ it in a native window. It reads what Windows itself reports, so it needs no driv
 never sees the contents of anything, only who talked to where and how much. Everything it
 records stays on your computer.
 
-> **Status: early.** There are no packaged releases yet, so for now it is built from
-> source. It has been run on Windows 11 only.
+> **Status: early.** It has been run on Windows 11 only, on 64-bit Intel and AMD
+> processors.
 
 ## What it shows
 
@@ -56,19 +56,26 @@ A tool for seeing what phones home should not phone home.
 
 ## Getting it
 
-There are no packaged releases yet. To build it you need Windows, the
-[Rust toolchain](https://rustup.rs) and the Visual Studio C++ build tools.
+Releases are on the project's
+[Releases page](https://github.com/Drummss/infernal-warden/releases). If none is there
+yet, the first hasn't been published, and building from source below is the way.
 
-Clone this repository, and in its folder:
+Download the zip of the latest release, unpack it anywhere and run `warden.exe`. The zip
+holds two programs, which must stay side by side:
+
+- `warden.exe`, the window.
+- `warden-collector.exe`, which records.
+
+### Building from source
+
+You need Windows, the [Rust toolchain](https://rustup.rs) and the Visual Studio C++
+build tools. Clone this repository, and in its folder:
 
 ```powershell
 cargo build --release
 ```
 
-That makes two programs in `target\release`:
-
-- `warden.exe`, the window.
-- `warden-collector.exe`, which records.
+That makes both programs in `target\release`.
 
 ### Verifying a download
 

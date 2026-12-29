@@ -15,9 +15,13 @@ mod event;
 pub mod live;
 #[cfg(windows)]
 mod process;
+#[cfg(windows)]
+mod services;
 
 #[cfg(windows)]
 pub use capture::Capture;
 pub use event::{Action, Event, Launch, Lookup, Protocol, Traffic};
 #[cfg(windows)]
 pub use process::image_path;
+#[cfg(windows)]
+pub use services::hosted;

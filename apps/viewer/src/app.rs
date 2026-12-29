@@ -14,7 +14,7 @@ mod settings_page;
 pub(crate) mod tests;
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     rc::Rc,
     sync::Arc,
     time::{Duration, SystemTime},
@@ -41,6 +41,7 @@ use crate::{
     alerts::Alerts,
     components::{ProgramRow, Segmented, icon, notice},
     history::{History, Read},
+    identity::{self, Identities, Identity},
     live::Live,
     setup::{Components, Setup},
     theme::{self, color},
@@ -203,6 +204,13 @@ pub struct Viewer {
     unseen: usize,
     /// Says when a program uses the network for the first time.
     alerts: Option<Rc<dyn Alerts>>,
+    /// Tells who made each program.
+    identities: Option<Arc<dyn Identities>>,
+    /// Who made the programs asked about so far, by their files. One that couldn't be
+    /// told is here with nothing, so it isn't asked about again.
+    identified: HashMap<String, Option<Identity>>,
+    /// The asking under way.
+    identifying: Option<Task<()>>,
 }
 
 impl Viewer {
@@ -241,7 +249,62 @@ impl Viewer {
             known: None,
             unseen: 0,
             alerts: None,
+            identities: None,
+            identified: HashMap::new(),
+            identifying: None,
         }
+    }
+
+    /// Shows who made each program, as `identities` tells it.
+    pub fn identifying(mut self, identities: Arc<dyn Identities>) -> Self {
+        self.identities = Some(identities);
+        self
+    }
+
+    /// Asks who made the programs in a read that haven't been asked about, a batch at a
+    /// time, off the window's thread: checking a signature can take a moment.
+    fn identify(&mut self, read: &Read, cx: &mut Context<Self>) {
+        let Some(identities) = self.identities.clone() else {
+            return;
+        };
+        if self.identifying.is_some() {
+            return;
+        }
+        let mut paths: Vec<String> = Vec::new();
+        for program in &read.usage {
+            if let Some(file) = crate::format::file(&program.program)
+                && !self.identified.contains_key(file)
+                && !paths.iter().any(|path| path == file)
+                && paths.len() < identity::BATCH
+            {
+                paths.push(file.to_owned());
+            }
+        }
+        if paths.is_empty() {
+            return;
+        }
+        self.identifying = Some(cx.spawn(async move |this, cx| {
+            let asked = paths.clone();
+            let found = cx
+                .background_executor()
+                .spawn(async move { identities.identify(&paths) })
+                .await
+                .unwrap_or_default();
+            let _ = this.update(cx, |this, cx| {
+                let mut found = found;
+                for path in asked {
+                    let identity = found.remove(&path);
+                    this.identified.insert(path, identity);
+                }
+                this.identifying = None;
+                // Whatever the batch left out is asked about next.
+                if let Shown::History(read) = std::mem::replace(&mut this.shown, Shown::Reading) {
+                    this.identify(&read, cx);
+                    this.shown = Shown::History(read);
+                }
+                cx.notify();
+            });
+        }));
     }
 
     /// Notifies through `alerts` when a program uses the network for the first time
@@ -424,6 +487,7 @@ impl Viewer {
                     self.selected = read.usage.first().map(|program| program.program.clone());
                 }
                 self.notice_contacts(&read);
+                self.identify(&read, cx);
                 Shown::History(read)
             }
             Ok(None) => Shown::NoHistory,

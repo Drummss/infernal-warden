@@ -11,6 +11,7 @@ mod assets;
 mod components;
 mod format;
 mod history;
+mod identity;
 mod live;
 mod setup;
 mod theme;
@@ -51,6 +52,7 @@ fn main() {
                         cx,
                     )
                     .alerting(std::rc::Rc::new(alerts::Local))
+                    .identifying(Arc::new(identity::Local))
                 })
             })
             .detach_and_log_err(cx);

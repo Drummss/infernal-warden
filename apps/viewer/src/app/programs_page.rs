@@ -63,6 +63,19 @@ impl Viewer {
         let name = format::name(&program.program).to_owned();
         // A stand-in such as `System` has no path to show under its name.
         let path = (name != program.program).then(|| program.program.clone());
+        let identity = format::file(&program.program)
+            .and_then(|file| self.identified.get(file)?.as_ref())
+            .map(|identity| {
+                let shade = if identity.doubtful() {
+                    theme::WARNING
+                } else {
+                    theme::TEXT_MUTED
+                };
+                div()
+                    .text_size(theme::META)
+                    .text_color(color(shade))
+                    .child(identity.line())
+            });
         let figures = h_flex()
             .gap(px(12.))
             .child(stat("Sent", format::size(program.total.sent)))
@@ -94,7 +107,12 @@ impl Viewer {
                 v_flex()
                     .p(px(32.))
                     .gap(px(20.))
-                    .child(Self::page_heading(name, path))
+                    .child(
+                        v_flex()
+                            .gap(px(6.))
+                            .child(Self::page_heading(name, path))
+                            .children(identity),
+                    )
                     .child(figures)
                     .child(chart)
                     .child(DestinationTable::new(&program.destinations)),

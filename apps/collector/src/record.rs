@@ -232,15 +232,43 @@ impl Programs {
     }
 
     /// The path of the executable `pid` runs, or what stands in for one: the
-    /// kernel's two processes by name, and one that can't be opened by its ID.
+    /// kernel's two processes by name, and one that can't be opened by its ID. A process
+    /// hosting Windows services has them after its path, as [`hosting`] writes them.
     fn path(&mut self, pid: u32) -> &str {
         self.known.entry(pid).or_insert_with(|| match pid {
             0 => String::from("Idle"),
             4 => String::from("System"),
-            _ => infernal_net::image_path(pid)
-                .map(|path| path.to_string_lossy().into_owned())
-                .unwrap_or_else(|| format!("pid {pid}")),
+            _ => match infernal_net::image_path(pid) {
+                Some(path) => {
+                    let path = path.to_string_lossy().into_owned();
+                    if hosts_services(&path) {
+                        let services = infernal_net::hosted().remove(&pid);
+                        hosting(path, &services.unwrap_or_default())
+                    } else {
+                        path
+                    }
+                }
+                None => format!("pid {pid}"),
+            },
         })
+    }
+}
+
+/// Whether `path` is the program Windows runs its shared services in, whose path alone
+/// doesn't tell one copy's traffic from another's.
+fn hosts_services(path: &str) -> bool {
+    path.rsplit('\\')
+        .next()
+        .is_some_and(|file| file.eq_ignore_ascii_case("svchost.exe"))
+}
+
+/// A service host named with the services it runs, as in
+/// `C:\Windows\System32\svchost.exe [Dnscache]`, or by its path alone if it runs none.
+fn hosting(path: String, services: &[String]) -> String {
+    if services.is_empty() {
+        path
+    } else {
+        format!("{path} [{}]", services.join(", "))
     }
 }
 
@@ -258,6 +286,22 @@ mod tests {
             remote: remote.parse().unwrap(),
             bytes,
         }
+    }
+
+    #[test]
+    fn a_service_host_is_named_with_its_services() {
+        let host = r"C:\Windows\System32\svchost.exe";
+        assert!(hosts_services(host));
+        assert!(hosts_services(r"C:\Windows\System32\SvcHost.exe"));
+        assert!(!hosts_services(r"C:\Tools\not-svchost.exe"));
+        assert_eq!(
+            hosting(
+                host.to_owned(),
+                &[String::from("Dhcp"), String::from("Dnscache")]
+            ),
+            r"C:\Windows\System32\svchost.exe [Dhcp, Dnscache]"
+        );
+        assert_eq!(hosting(host.to_owned(), &[]), host);
     }
 
     #[test]

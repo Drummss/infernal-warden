@@ -331,3 +331,48 @@ fn first_contacts_while_open_are_counted_and_a_new_program_is_announced() {
     click(&mut ui, window, "page-new");
     assert_eq!(ui.cx.update(|cx| view.read(cx).unseen), 0);
 }
+
+#[test]
+fn a_program_shows_who_made_it_once_that_is_known() {
+    use crate::identity::{Identity, Signature, fixture::Fixture as Identities};
+
+    let mut ui = Ui::new();
+    let history = Fixture::of(fixture::day());
+    let identities = Identities::new([
+        (
+            FIREFOX,
+            Identity {
+                description: Some(String::from("Firefox")),
+                company: Some(String::from("Mozilla Corporation")),
+                signature: Signature::Signed(String::from("Mozilla Corporation")),
+            },
+        ),
+        (
+            SYNC,
+            Identity {
+                description: None,
+                company: None,
+                signature: Signature::Unsigned,
+            },
+        ),
+    ]);
+    let (window, view) = ui.open_view(1180., 760., move |window, cx| {
+        cx.new(|cx| {
+            Viewer::new(
+                history,
+                setup::Fixture::new(setup::running()),
+                crate::live::fixture::Fixture::new(),
+                window,
+                cx,
+            )
+            .identifying(identities)
+        })
+    });
+    ui.settle(window);
+    // The two with files were asked about; `System` has none.
+    assert_eq!(ui.cx.update(|cx| view.read(cx).identified.len()), 2);
+    ui.assert_snapshot(window, "viewer_identified");
+
+    click(&mut ui, window, ("program", 1usize));
+    ui.assert_snapshot(window, "viewer_unsigned");
+}

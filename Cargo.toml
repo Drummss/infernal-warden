@@ -28,7 +28,7 @@ tempfile = "3"
 tokio = { version = "1", features = ["net", "rt", "sync", "io-util", "macros"] }
 # Runs the collector as a Windows service, and asks Windows about that service.
 windows-service = "0.8"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Services", "Win32_System_Threading"] }
 
 [workspace.lints.rust]
 # Unsafe code is kept to the Windows process calls, each allowed where it is.

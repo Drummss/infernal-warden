@@ -27,6 +27,16 @@ pub fn name(program: &str) -> &str {
         .unwrap_or(program)
 }
 
+/// The file a program ran from: its path without the services a service host is named
+/// with. `None` for a stand-in such as `System`, which has no file.
+pub fn file(program: &str) -> Option<&str> {
+    let path = match program.split_once(" [") {
+        Some((path, services)) if services.ends_with(']') => path,
+        _ => program,
+    };
+    (path.contains(":\\") || path.starts_with(r"\\")).then_some(path)
+}
+
 /// A port with its protocol, as `tcp 443`.
 pub fn port(protocol: Protocol, port: u16) -> String {
     match protocol {
@@ -62,6 +72,19 @@ mod tests {
         assert_eq!(name(r"C:\Program Files\App\app.exe"), "app.exe");
         assert_eq!(name("System"), "System");
         assert_eq!(name("pid 412"), "pid 412");
+    }
+
+    #[test]
+    fn a_program_s_file_leaves_out_the_services_it_hosts() {
+        let host = r"C:\Windows\System32\svchost.exe";
+        assert_eq!(file(&format!("{host} [Dhcp, Dnscache]")), Some(host));
+        assert_eq!(file(host), Some(host));
+        assert_eq!(
+            file(r"\\server\share\app.exe"),
+            Some(r"\\server\share\app.exe")
+        );
+        assert_eq!(file("System"), None);
+        assert_eq!(file("pid 412"), None);
     }
 
     #[test]

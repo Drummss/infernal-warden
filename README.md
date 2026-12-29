@@ -79,6 +79,9 @@ It needs no special rights either, and looks back over the last hour, 24 hours o
 - Programs lists each program that used the network, most sent first, and shows the chosen
   one's traffic over the period and its destinations with their ports, sizes and
   connections.
+  Under its path it says what the file calls itself and whether Windows accepts its
+  signature. A copy of `svchost.exe` is named with the Windows services it runs, as in
+  `svchost.exe [Dnscache]`, since its path alone says little.
 - Destinations turns that around: each place traffic went, and the programs that reached
   it.
 - New lists the destinations each program reached for the first time, newest first, and

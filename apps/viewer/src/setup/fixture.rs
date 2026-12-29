@@ -11,7 +11,7 @@ use infernal_install::{Component, Installed, ServiceState, setup::Action};
 pub use super::Components;
 use super::Setup;
 
-pub const FOLDER: &str = r"C:\Program Files\Infernal Supervisor";
+pub const FOLDER: &str = r"C:\Program Files\Infernal Warden";
 
 pub struct Fixture {
     components: Mutex<Components>,
@@ -90,10 +90,10 @@ pub fn fresh() -> Components {
         viewer: None,
         folder: PathBuf::from(FOLDER),
         version: String::from("0.2.0"),
-        exe: PathBuf::from(r"C:\Users\you\Downloads\supervisor\supervisor-viewer.exe"),
+        exe: PathBuf::from(r"C:\Users\you\Downloads\warden\warden.exe"),
         installed_copy: false,
         has_source: true,
-        history: PathBuf::from(r"C:\ProgramData\Infernal Supervisor\history.db"),
+        history: PathBuf::from(r"C:\ProgramData\Infernal Warden\history.db"),
         history_bytes: None,
     }
 }

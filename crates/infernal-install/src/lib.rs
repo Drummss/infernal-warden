@@ -1,4 +1,4 @@
-//! Installs the supervisor's programs for the whole computer, and reports what is installed.
+//! Installs the warden's programs for the whole computer, and reports what is installed.
 //!
 //! There are two components. The collector is a Windows service that records from boot,
 //! whoever is signed in. The viewer is the window, with a Start Menu shortcut. Both go in
@@ -31,20 +31,20 @@ use anyhow::{Context, Result};
 pub use elevation::{elevate, is_elevated};
 
 /// The name in the Start Menu and in Settings > Apps, and of the install folder.
-pub const NAME: &str = "Infernal Supervisor";
+pub const NAME: &str = "Infernal Warden";
 /// The publisher Settings > Apps shows.
 pub const PUBLISHER: &str = "Infernal Systems";
 /// The service's name to Windows.
-pub const SERVICE: &str = "InfernalSupervisor";
+pub const SERVICE: &str = "InfernalWarden";
 /// The service's name in the Services console.
-pub const SERVICE_TITLE: &str = "Infernal Supervisor Collector";
+pub const SERVICE_TITLE: &str = "Infernal Warden Collector";
 /// The argument Windows starts the service's program with.
 pub const SERVICE_ARGUMENT: &str = "service";
 /// The uninstall entry's key, under `HKEY_LOCAL_MACHINE`.
 pub const UNINSTALL_KEY: &str =
-    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\InfernalSupervisor";
+    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\InfernalWarden";
 
-/// A part of the supervisor that installs by itself.
+/// A part of the warden that installs by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Component {
     Collector,
@@ -70,8 +70,8 @@ impl Component {
     /// Its program's file name.
     pub fn file(self) -> &'static str {
         match self {
-            Component::Collector => "supervisor-collector.exe",
-            Component::Viewer => "supervisor-viewer.exe",
+            Component::Collector => "warden-collector.exe",
+            Component::Viewer => "warden.exe",
         }
     }
 }
@@ -226,12 +226,12 @@ mod tests {
         assert!(
             layout
                 .exe(Component::Collector)
-                .ends_with(r"Infernal Supervisor\supervisor-collector.exe")
+                .ends_with(r"Infernal Warden\warden-collector.exe")
         );
         assert!(
             layout
                 .shortcut
-                .ends_with(r"Start Menu\Programs\Infernal Supervisor.lnk")
+                .ends_with(r"Start Menu\Programs\Infernal Warden.lnk")
         );
         Ok(())
     }

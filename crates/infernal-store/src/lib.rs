@@ -31,7 +31,7 @@ pub use report::{Contact, ProgramUsage, Totals};
 pub fn default_path() -> Result<PathBuf> {
     let shared = std::env::var_os("ProgramData").context("ProgramData isn't set")?;
     Ok(PathBuf::from(shared)
-        .join("Infernal Supervisor")
+        .join("Infernal Warden")
         .join("history.db"))
 }
 
@@ -127,7 +127,7 @@ impl Store {
         connection.busy_timeout(BUSY)?;
         let version = version(&connection)?;
         if version > VERSION {
-            bail!("the database is version {version}, from a newer supervisor");
+            bail!("the database is version {version}, from a newer warden");
         }
         if writable && version < VERSION {
             let transaction = connection.transaction()?;

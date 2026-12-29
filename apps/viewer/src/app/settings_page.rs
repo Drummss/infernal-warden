@@ -1,4 +1,4 @@
-//! The Settings page: each part of the supervisor, whether it is installed and where,
+//! The Settings page: each part of the warden, whether it is installed and where,
 //! whether the service is running, and the buttons that change that.
 
 #[cfg(test)]
@@ -240,8 +240,8 @@ impl Viewer {
         let mut card = ComponentCard::new(
             IconName::Radar,
             "Blocked programs",
-            "Kept off the network by Windows Firewall rules, which stay when the supervisor \
-             is uninstalled.",
+            "Kept off the network by Windows Firewall rules, which stay when Infernal \
+             Warden is uninstalled.",
         )
         .busy(self.block_changing);
         for (index, path) in self.blocked.iter().enumerate() {

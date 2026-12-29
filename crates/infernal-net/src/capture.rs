@@ -20,7 +20,7 @@ use crate::{
 
 /// Windows keeps a session by name, and one whose owner died without stopping it stays.
 /// Starting under the same name replaces it.
-const SESSION: &str = "infernal-supervisor";
+const SESSION: &str = "infernal-warden";
 /// Microsoft-Windows-Kernel-Network: connections, sends and receives, with the process.
 const KERNEL_NETWORK: u128 = 0x7dd42a49_5329_4832_8dfd_43d979153a88;
 /// Microsoft-Windows-DNS-Client: lookups, reported from inside the process that asked.

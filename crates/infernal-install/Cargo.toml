@@ -1,6 +1,6 @@
 [package]
 name = "infernal-install"
-description = "Installs the supervisor's programs for the whole computer and reports what is installed"
+description = "Installs the warden's programs for the whole computer and reports what is installed"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

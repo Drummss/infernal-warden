@@ -1,4 +1,4 @@
-//! The Infernal Supervisor viewer: a window onto the history the collector records.
+//! The Infernal Warden viewer: a window onto the history the collector records.
 //!
 //! It reads the shared history unless its first argument names another database. On the
 //! shared history it keeps to one running copy, which stays in the notification area
@@ -96,7 +96,7 @@ fn main() {
                 cx.on_window_closed(move |cx, _| {
                     if cx.windows().is_empty() && !std::mem::replace(&mut said, true) {
                         alerts.tell(
-                            "Infernal Supervisor is still running",
+                            "Infernal Warden is still running",
                             "Its icon in the notification area opens it again or quits it.",
                         );
                     }

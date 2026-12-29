@@ -1,6 +1,6 @@
 //! Gives the Windows executable its icon and a main thread stack large enough to draw
 //! the window in a debug build. GPUI's windows take the icon resource numbered 1 from the
-//! executable, for the title bar and the taskbar, so this writes `assets/supervisor.ico`
+//! executable, for the title bar and the taskbar, so this writes `assets/warden.ico`
 //! into a compiled resource file and links it in, without needing a resource compiler.
 
 use std::{env, fs, path::PathBuf};
@@ -17,7 +17,7 @@ const LANGUAGE: u16 = 0x0409;
 const STACK: u32 = 8 * 1024 * 1024;
 
 fn main() {
-    println!("cargo:rerun-if-changed=assets/supervisor.ico");
+    println!("cargo:rerun-if-changed=assets/warden.ico");
     println!("cargo:rerun-if-changed=build.rs");
     let windows = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
     let msvc = env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
@@ -29,9 +29,9 @@ fn main() {
     // all of that in a debug build, where nothing is inlined. Tests don't show this:
     // their threads get 2 MB.
     println!("cargo:rustc-link-arg-bins=/STACK:{STACK}");
-    let icon = fs::read("assets/supervisor.ico").expect("read assets/supervisor.ico");
+    let icon = fs::read("assets/warden.ico").expect("read assets/warden.ico");
     let resources = resources(&icon);
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR")).join("supervisor-icon.res");
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR")).join("warden-icon.res");
     fs::write(&out, resources).expect("write the icon resource");
     // The MSVC linker takes a compiled resource file as an input of its own.
     println!("cargo:rustc-link-arg-bins={}", out.display());
@@ -44,7 +44,7 @@ fn resources(icon: &[u8]) -> Vec<u8> {
     let dword = |at: usize| u32::from_le_bytes(icon[at..at + 4].try_into().unwrap());
     assert!(
         word(0) == 0 && word(2) == 1,
-        "assets/supervisor.ico isn't an icon"
+        "assets/warden.ico isn't an icon"
     );
     let count = word(4);
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Infernal Supervisor is two programs and the libraries they share. The collector records;
+Infernal Warden is two programs and the libraries they share. The collector records;
 the viewer shows. They meet at a SQLite database, and for the live view at a named pipe.
 
 ```
@@ -20,8 +20,8 @@ the viewer shows. They meet at a SQLite database, and for the live view at a nam
 | `crates/infernal-store` | The history: a SQLite database of what each program exchanged with each remote end |
 | `crates/infernal-places` | Tells which country and network an address is in, from databases on this computer |
 | `crates/infernal-install` | Installs the programs, controls the service, manages firewall rules, and reports what is installed |
-| `apps/collector` | `supervisor-collector`: records as a service or from a terminal, and is the command line |
-| `apps/viewer` | `supervisor-viewer`: the window |
+| `apps/collector` | `warden-collector`: records as a service or from a terminal, and is the command line |
+| `apps/viewer` | `warden`: the window |
 
 ## Recording
 
@@ -40,7 +40,7 @@ minute and writes that once a minute. Traffic that never leaves the computer is 
 
 ## The history
 
-`%ProgramData%\Infernal Supervisor\history.db` holds:
+`%ProgramData%\Infernal Warden\history.db` holds:
 
 - `flow`: bytes sent and received and connections opened, by minute, program, protocol,
   address and port.
@@ -53,7 +53,7 @@ The database carries a version, and a newer collector upgrades an older file in 
 
 ## The live feed
 
-The collector serves a one-way named pipe, `\\.\pipe\infernal-supervisor-live`, with
+The collector serves a one-way named pipe, `\\.\pipe\infernal-warden-live`, with
 what each program exchanged in each second, as tab-separated lines. The viewer follows it
 while its window is open. It accepts no input and refuses remote clients.
 
@@ -82,7 +82,7 @@ starting or stopping the service, and changing firewall rules. The viewer never 
 elevated. For each of those it runs the collector's command line, which asks Windows to
 run a copy of itself as administrator, so every change is one visible prompt.
 
-Both programs install to `%ProgramFiles%\Infernal Supervisor`, which only administrators
+Both programs install to `%ProgramFiles%\Infernal Warden`, which only administrators
 can write to, so nobody without those rights can swap the program the service runs.
 
 ## Unsafe code

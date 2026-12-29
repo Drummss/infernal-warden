@@ -131,11 +131,11 @@ impl Setup for Local {
 impl Setup for Local {
     fn components(&self) -> Result<Components> {
         let _ = &self.history;
-        anyhow::bail!("The supervisor installs only on Windows")
+        anyhow::bail!("Infernal Warden installs only on Windows")
     }
 
     fn change(&self, _: Action, _: Option<Component>) -> Result<()> {
-        anyhow::bail!("The supervisor installs only on Windows")
+        anyhow::bail!("Infernal Warden installs only on Windows")
     }
 }
 
@@ -171,7 +171,7 @@ mod tests {
     #[test]
     fn this_computer_says_what_is_installed() {
         let components = Local::new(None).components().unwrap();
-        assert!(components.folder.ends_with("Infernal Supervisor"));
+        assert!(components.folder.ends_with("Infernal Warden"));
         assert_eq!(components.version, env!("CARGO_PKG_VERSION"));
         assert_ne!(components.service, ServiceState::Unknown);
     }

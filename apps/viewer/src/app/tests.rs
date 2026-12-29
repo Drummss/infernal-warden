@@ -156,7 +156,7 @@ fn a_history_that_can_t_be_read_says_why() {
     let mut ui = Ui::new();
     let history = Fixture::new(|_| {
         Err(anyhow!("unable to open database file")
-            .context(r"opening C:\ProgramData\Infernal Supervisor\history.db"))
+            .context(r"opening C:\ProgramData\Infernal Warden\history.db"))
     });
     let (window, view) = open(&mut ui, history);
     let why = ui.cx.update(|cx| match &view.read(cx).shown {
@@ -165,7 +165,7 @@ fn a_history_that_can_t_be_read_says_why() {
     });
     assert_eq!(
         why,
-        r"opening C:\ProgramData\Infernal Supervisor\history.db: unable to open database file"
+        r"opening C:\ProgramData\Infernal Warden\history.db: unable to open database file"
     );
     ui.assert_snapshot(window, "viewer_failed");
 }

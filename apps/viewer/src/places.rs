@@ -38,7 +38,7 @@ impl Source for Local {
 
     #[cfg(not(windows))]
     fn fetch(&self) -> Result<()> {
-        anyhow::bail!("The supervisor fetches the databases only on Windows")
+        anyhow::bail!("Infernal Warden fetches the databases only on Windows")
     }
 }
 
@@ -54,7 +54,7 @@ pub mod fixture {
 
     use super::{Source, Status};
 
-    pub const FOLDER: &str = r"C:\Users\you\AppData\Local\Infernal Supervisor\places";
+    pub const FOLDER: &str = r"C:\Users\you\AppData\Local\Infernal Warden\places";
 
     /// Databases a test makes up, which a fetch puts in place.
     pub struct Fixture {

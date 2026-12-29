@@ -49,7 +49,7 @@ impl Firewall for Local {
     }
 
     fn set(&self, _: &str, _: bool) -> Result<()> {
-        anyhow::bail!("The supervisor blocks programs only on Windows")
+        anyhow::bail!("Infernal Warden blocks programs only on Windows")
     }
 }
 

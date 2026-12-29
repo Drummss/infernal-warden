@@ -28,7 +28,7 @@ A copy opened on another database runs beside any other, which is handy while de
 Record without installing anything, from an elevated terminal:
 
 ```powershell
-.\target\debug\supervisor-collector.exe record --database target\check.db
+.\target\debug\warden-collector.exe record --database target\check.db
 ```
 
 `--seconds 30` stops it by itself, `--quiet` leaves out the events, and `--loopback` keeps

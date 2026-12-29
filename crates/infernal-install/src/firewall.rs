@@ -1,7 +1,7 @@
 //! Keeping programs off the network with Windows Firewall rules.
 //!
 //! Each blocked program has two rules, one for what it sends and one for what reaches it,
-//! in a group named after the supervisor, so they show together in Windows' own firewall
+//! in a group named after the warden, so they show together in Windows' own firewall
 //! console and can be removed there too. Reading them needs no rights; changing them
 //! needs administrator rights.
 

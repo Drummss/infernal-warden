@@ -21,7 +21,7 @@ pub use server::{Feed, serve};
 use crate::Protocol;
 
 /// The pipe's name.
-pub const PIPE: &str = r"\\.\pipe\infernal-supervisor-live";
+pub const PIPE: &str = r"\\.\pipe\infernal-warden-live";
 
 /// What one program exchanged with one remote end over a moment.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,7 +147,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_reader_gets_what_the_server_sends_while_it_is_connected() {
-        let pipe = format!(r"\\.\pipe\infernal-supervisor-test-{}", std::process::id());
+        let pipe = format!(r"\\.\pipe\infernal-warden-test-{}", std::process::id());
         let following = client::follow_pipe(pipe.clone());
         assert!(!following.connected());
 

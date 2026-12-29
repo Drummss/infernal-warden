@@ -816,7 +816,7 @@ impl Render for Viewer {
                             div()
                                 .text_size(theme::ROW)
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child("Infernal Supervisor"),
+                                .child("Infernal Warden"),
                         ),
                 ),
             )

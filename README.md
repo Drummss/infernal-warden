@@ -1,11 +1,11 @@
-# Infernal Supervisor
+# Infernal Warden
 
 See which programs on your Windows computer use the network, how much they send, and
 where it goes.
 
 ![The Programs page: a program's traffic over a day and each destination it reached](docs/screenshots/programs.png)
 
-Infernal Supervisor records every program's network activity in the background and shows
+Infernal Warden records every program's network activity in the background and shows
 it in a native window. It reads what Windows itself reports, so it needs no driver and
 never sees the contents of anything, only who talked to where and how much. Everything it
 records stays on your computer.
@@ -45,7 +45,7 @@ A tool for seeing what phones home should not phone home.
 
 - The history is a SQLite file on your computer and is never sent anywhere.
 - There is no telemetry, no account and no crash reporting.
-- The supervisor uses the network itself in exactly one case: when you press **Download**
+- Infernal Warden uses the network itself in exactly one case: when you press **Download**
   in Settings to fetch the databases of places, which is two files from
   `download.db-ip.com`. Looking a destination up afterwards reads those files and tells
   nobody.
@@ -64,12 +64,12 @@ cargo build --release
 
 That makes two programs in `target\release`:
 
-- `supervisor-viewer.exe`, the window.
-- `supervisor-collector.exe`, which records.
+- `warden.exe`, the window.
+- `warden-collector.exe`, which records.
 
 ## Installing
 
-Run `supervisor-viewer.exe` with the collector beside it and open **Settings**. Each part
+Run `warden.exe` with the collector beside it and open **Settings**. Each part
 is listed with whether it is installed, where, at which version and whether it is running,
 with buttons to install, replace, start, stop and uninstall it.
 
@@ -77,14 +77,14 @@ with buttons to install, replace, start, stop and uninstall it.
   signed in.
 - The **viewer** gets a Start Menu shortcut.
 
-Both go in `%ProgramFiles%\Infernal Supervisor`, and the install is listed in Windows'
+Both go in `%ProgramFiles%\Infernal Warden`, and the install is listed in Windows'
 Settings > Apps. Windows asks for administrator rights for each change. Uninstalling
 leaves your history and any firewall rules where they are.
 
 To try it without installing anything, record from an elevated terminal instead:
 
 ```powershell
-.\supervisor-collector.exe record
+.\warden-collector.exe record
 ```
 
 ## Using it
@@ -96,17 +96,17 @@ to quit.
 
 **Places.** Settings has a Places card with a Download button. It fetches DB-IP's free
 country and network databases, about 18 MB, into
-`%LocalAppData%\Infernal Supervisor\places`. DB-IP publishes new ones each month, and the
+`%LocalAppData%\Infernal Warden\places`. DB-IP publishes new ones each month, and the
 window tells you when yours are over a month old.
 
 **Blocking.** The Block button on a program adds two Windows Firewall rules for its path,
-one for each direction, in a group called Infernal Supervisor. Windows does the blocking
-whether or not the supervisor is running, and the rules show in Windows' own firewall
+one for each direction, in a group called Infernal Warden. Windows does the blocking
+whether or not Infernal Warden is running, and the rules show in Windows' own firewall
 console. Settings lists what is blocked. A service host can't be blocked this way, since
 every copy of `svchost.exe` shares one path.
 
 **The history** is kept minute by minute for 30 days and hour by hour for a year, then
-dropped. It lives at `%ProgramData%\Infernal Supervisor\history.db`.
+dropped. It lives at `%ProgramData%\Infernal Warden\history.db`.
 
 ### From a terminal
 
@@ -114,14 +114,14 @@ Everything the window does can also be done with the collector:
 
 | Command | What it does |
 |---|---|
-| `supervisor-collector report --hours 24` | Prints where each program sent how much |
-| `supervisor-collector record` | Records until Ctrl+C. Needs an elevated terminal |
-| `supervisor-collector setup install` | Installs both programs and starts the service |
-| `supervisor-collector setup uninstall` | Removes them |
-| `supervisor-collector setup start` / `stop` | Starts or stops the service |
-| `supervisor-collector block <path>` | Keeps a program off the network |
-| `supervisor-collector unblock <path>` | Lets it back on |
-| `supervisor-collector blocked` | Lists the blocked programs |
+| `warden-collector report --hours 24` | Prints where each program sent how much |
+| `warden-collector record` | Records until Ctrl+C. Needs an elevated terminal |
+| `warden-collector setup install` | Installs both programs and starts the service |
+| `warden-collector setup uninstall` | Removes them |
+| `warden-collector setup start` / `stop` | Starts or stops the service |
+| `warden-collector block <path>` | Keeps a program off the network |
+| `warden-collector unblock <path>` | Lets it back on |
+| `warden-collector blocked` | Lists the blocked programs |
 
 `--help` on any of them says more.
 
@@ -157,14 +157,14 @@ the window's screenshot tests work. Security problems go through
 
 ## License
 
-Infernal Supervisor is free and open source, under either of
+Infernal Warden is free and open source, under either of
 
 - the [MIT license](LICENSE-MIT), or
 - the [Apache License, Version 2.0](LICENSE-APACHE),
 
 at your option. Use it, change it and share it as you like; it comes with no warranty.
 
-Copyright © 2026 The Infernal Supervisor authors.
+Copyright © 2026 The Infernal Warden authors.
 
 ## Credits
 

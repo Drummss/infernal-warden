@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use crate::{Component, Hive, Layout, NAME, PUBLISHER, is_same_file, versions};
 
 /// The link Settings > Apps shows for the app.
-const ABOUT_URL: &str = "https://git.unkn.in/infernal-systems/infernal-supervisor";
+const ABOUT_URL: &str = "https://git.unkn.in/infernal-systems/infernal-warden";
 
 /// Puts `component`'s program `from` in the install folder as `version`, replacing any
 /// copy there, with the viewer's shortcut, and lists the install in Settings > Apps.
@@ -70,7 +70,7 @@ fn copy_binary(from: &Path, to: &Path) -> Result<()> {
     let dir = to.parent().context("The install folder has no parent")?;
     fs::create_dir_all(dir).with_context(|| format!("Cannot create {}", dir.display()))?;
     let staged = tempfile::Builder::new()
-        .prefix(".supervisor-")
+        .prefix(".warden-")
         .tempfile_in(dir)?
         .into_temp_path();
     fs::copy(from, &staged)
@@ -281,7 +281,7 @@ mod tests {
             shortcut: root.join("Start Menu").join(format!("{NAME}.lnk")),
             hive: Hive::User,
             key: format!(
-                r"Software\InfernalSupervisorTest-{}-{}",
+                r"Software\InfernalWardenTest-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)

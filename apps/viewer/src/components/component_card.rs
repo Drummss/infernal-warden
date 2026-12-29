@@ -1,4 +1,4 @@
-//! A part of the supervisor on the Settings page: what it is, whether it is installed and
+//! A part of the warden on the Settings page: what it is, whether it is installed and
 //! running, where, and the buttons that change that.
 
 use gpui_kit::{
@@ -220,7 +220,7 @@ mod tests {
         .status(theme::SUCCESS, "Running")
         .detail(
             "Installed at",
-            r"C:\Program Files\Infernal Supervisor\supervisor-collector.exe",
+            r"C:\Program Files\Infernal Warden\warden-collector.exe",
         )
         .detail("Version", "0.2.0")
     }
@@ -243,7 +243,7 @@ mod tests {
         let window = ui.preview(680., 250., |_, _| {
             ComponentCard::new(IconName::Radar, "Collector", "The service that records.")
                 .status(theme::IDLE, "Not installed")
-                .detail("Would install", r"C:\Program Files\Infernal Supervisor")
+                .detail("Would install", r"C:\Program Files\Infernal Warden")
                 .note("Windows asks for administrator rights first.")
                 .action("install", "Install", true, |_, _, _| {})
                 .into_any_element()

@@ -25,7 +25,7 @@ impl Tray {
     /// Puts the icon in the notification area. It must be made on the thread that runs
     /// the app's windows, whose messages carry its clicks.
     pub fn new() -> Result<Self> {
-        let open = MenuItem::new("Open Infernal Supervisor", true, None);
+        let open = MenuItem::new("Open Infernal Warden", true, None);
         let quit = MenuItem::new("Quit", true, None);
         let menu = Menu::new();
         menu.append(&open).context("making the icon's menu")?;
@@ -34,7 +34,7 @@ impl Tray {
         let image = Icon::from_resource(1, None).context("loading the app's icon")?;
         let icon = TrayIconBuilder::new()
             .with_icon(image)
-            .with_tooltip("Infernal Supervisor")
+            .with_tooltip("Infernal Warden")
             .with_menu(Box::new(menu))
             // A left click opens the window; the menu is for the right button.
             .with_menu_on_left_click(false)

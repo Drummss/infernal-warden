@@ -71,7 +71,7 @@ mod windows {
             #[arg(long, default_value_t = 24)]
             hours: u64,
         },
-        /// Install or remove the supervisor's programs, or start or stop the service
+        /// Install or remove Infernal Warden's programs, or start or stop the service
         /// that records. Asks for administrator rights.
         Setup {
             action: Change,

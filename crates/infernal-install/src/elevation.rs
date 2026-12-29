@@ -26,7 +26,7 @@ try {
 'exit ' + $process.ExitCode
 ";
     let report = tempfile::Builder::new()
-        .prefix("infernal-supervisor-setup-")
+        .prefix("infernal-warden-setup-")
         .suffix(".txt")
         .tempfile()
         .context("Cannot make a file for the result")?

@@ -1,6 +1,6 @@
 # Security
 
-Infernal Supervisor runs a service with high privileges and can change firewall rules, so
+Infernal Warden runs a service with high privileges and can change firewall rules, so
 problems here are taken seriously.
 
 ## Reporting a problem
@@ -17,7 +17,7 @@ Only the latest version is supported.
 These are the properties a report is most likely to be about:
 
 - **The install folder is administrator-only.** Both programs install to
-  `%ProgramFiles%\Infernal Supervisor`, so nobody without administrator rights can replace
+  `%ProgramFiles%\Infernal Warden`, so nobody without administrator rights can replace
   the program the service runs.
 - **The viewer never runs elevated.** Changes that need administrator rights go through
   the collector's command line, each behind its own Windows prompt.

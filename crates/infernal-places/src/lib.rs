@@ -74,9 +74,7 @@ impl Place {
 /// The folder the databases are kept in, for the person signed in.
 pub fn default_folder() -> Result<PathBuf> {
     let data = std::env::var_os("LOCALAPPDATA").context("Windows names no folder for app data")?;
-    Ok(PathBuf::from(data)
-        .join("Infernal Supervisor")
-        .join("places"))
+    Ok(PathBuf::from(data).join("Infernal Warden").join("places"))
 }
 
 /// What the folder holds.

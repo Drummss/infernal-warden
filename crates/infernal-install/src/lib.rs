@@ -8,8 +8,9 @@
 //!
 //! [`firewall`] keeps chosen programs off the network with Windows Firewall rules.
 //!
-//! Reading what is installed ([`status`]) needs no rights. Changing it ([`setup::run`])
-//! needs administrator rights, which [`elevate`] asks Windows for.
+//! Reading what is installed ([`status`]) needs no rights. Changing it ([`setup::run`]),
+//! or replacing it with a downloaded release ([`update::apply`]), needs administrator
+//! rights, which [`elevate`] asks Windows for.
 
 #[cfg(windows)]
 mod elevation;
@@ -21,6 +22,8 @@ pub mod firewall;
 pub mod service;
 #[cfg(windows)]
 pub mod setup;
+#[cfg(windows)]
+pub mod update;
 mod versions;
 
 use std::path::{Path, PathBuf};
@@ -28,7 +31,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 #[cfg(windows)]
-pub use elevation::{elevate, is_elevated};
+pub use elevation::{elevate, is_elevated, start as start_elevated};
 
 /// The name in the Start Menu and in Settings > Apps, and of the install folder.
 pub const NAME: &str = "Infernal Warden";

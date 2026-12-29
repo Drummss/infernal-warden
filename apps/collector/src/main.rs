@@ -2,7 +2,8 @@
 //!
 //! `record` watches from a terminal until it is stopped. Installed, the same recording runs
 //! as a Windows service from boot (`service`, which only Windows starts). `setup` installs
-//! and removes the programs and controls the service, asking for administrator rights.
+//! and removes the programs and controls the service, and `update` replaces them with a
+//! downloaded release; both ask for administrator rights.
 
 #[cfg(windows)]
 mod here;
@@ -64,6 +65,12 @@ mod windows {
             /// Keep traffic between programs on this computer.
             #[arg(long)]
             loopback: bool,
+            /// Stop once this file appears, which is how the viewer stops a recording
+            /// it started.
+            #[arg(long, hide = true)]
+            stop_file: Option<PathBuf>,
+            #[arg(long, hide = true)]
+            report: Option<PathBuf>,
         },
         /// Print where each program sent how much, from the history.
         Report {
@@ -78,6 +85,14 @@ mod windows {
             /// The one program to install or remove; both if left out.
             component: Option<Part>,
             /// Where to write what went wrong, for the program that started this one.
+            #[arg(long, hide = true)]
+            report: Option<PathBuf>,
+        },
+        /// Replace the installed programs with a release downloaded to a folder, once
+        /// its signature and files are checked. Asks for administrator rights.
+        Update {
+            /// The folder holding the release's manifest, signature and download.
+            from: PathBuf,
             #[arg(long, hide = true)]
             report: Option<PathBuf>,
         },
@@ -148,25 +163,42 @@ mod windows {
                 seconds,
                 quiet,
                 loopback,
+                stop_file,
+                report,
             } => {
                 let (stop, stopped) = mpsc::channel();
+                let interrupted = stop.clone();
                 ctrlc::set_handler(move || {
-                    let _ = stop.send(());
+                    let _ = interrupted.send(());
                 })
                 .context("watching for Ctrl+C")?;
+                if let Some(file) = stop_file {
+                    // One left from an earlier recording isn't for this one.
+                    let _ = std::fs::remove_file(&file);
+                    std::thread::spawn(move || {
+                        while !file.exists() {
+                            std::thread::sleep(Duration::from_millis(500));
+                        }
+                        let _ = std::fs::remove_file(&file);
+                        let _ = stop.send(());
+                    });
+                }
                 eprintln!(
                     "Recording to {}. Ctrl+C stops and prints the summary.",
                     database.display()
                 );
-                record::record(
-                    &record::Options {
-                        database,
-                        seconds,
-                        print: !quiet,
-                        loopback,
-                        summary: true,
-                    },
-                    &stopped,
+                finish(
+                    record::record(
+                        &record::Options {
+                            database,
+                            seconds,
+                            print: !quiet,
+                            loopback,
+                            summary: true,
+                        },
+                        &stopped,
+                    ),
+                    report,
                 )
             }
             Command::Report { hours } => {
@@ -184,6 +216,7 @@ mod windows {
                 change(action.action(), component.map(Part::component)),
                 report,
             ),
+            Command::Update { from, report } => finish(update(&from), report),
             Command::Block { program, report } => finish(block(&program, true), report),
             Command::Unblock { program, report } => finish(block(&program, false), report),
             Command::Blocked => {
@@ -207,6 +240,23 @@ mod windows {
             eprintln!("{why}");
             std::process::exit(1);
         }
+        Ok(())
+    }
+
+    /// Replaces what is installed with the release in `from`, as administrator: this
+    /// process if it is one, or else a copy of it that Windows is asked to run as one.
+    fn update(from: &std::path::Path) -> Result<()> {
+        if !infernal_install::is_elevated() {
+            let exe = std::env::current_exe().context("finding this program")?;
+            return infernal_install::elevate(&exe, &["update", &from.to_string_lossy()]);
+        }
+        let version = infernal_install::update::apply(
+            &Layout::machine()?,
+            from,
+            infernal_update::signature::KEYS,
+            &infernal_install::update::Windows,
+        )?;
+        println!("Version {version} is installed.");
         Ok(())
     }
 

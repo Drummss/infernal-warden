@@ -18,7 +18,6 @@
 
 use std::{
     fs,
-    io::Write as _,
     path::{Path, PathBuf},
 };
 
@@ -26,10 +25,10 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use infernal_install::Component;
 use infernal_update::{
-    File, MANIFEST, Manifest, Part,
+    Manifest,
+    pack::{Contents, pack},
     signature::{self, KEYS, NAMESPACE, SIGNATURE},
 };
-use zip::{ZipWriter, write::SimpleFileOptions};
 
 /// The files a download carries beside the programs.
 const LICENCES: [&str; 2] = ["LICENSE-MIT", "LICENSE-APACHE"];
@@ -201,65 +200,49 @@ fn verify(manifest: &Path) -> Result<Manifest> {
 /// Writes the release of `version` in `out`, from the programs in `from` and the
 /// licences in `root`, and returns the manifest written.
 fn package(from: &Path, root: &Path, out: &Path, version: &str) -> Result<Manifest> {
-    fs::create_dir_all(out).with_context(|| format!("Cannot create {}", out.display()))?;
-    let name = format!("infernal-warden-{version}-{}.zip", infernal_update::TARGET);
-    let archive = out.join(&name);
-    let mut zip = ZipWriter::new(
-        fs::File::create(&archive)
-            .with_context(|| format!("Cannot write {}", archive.display()))?,
-    );
-    let mut add = |name: &str, bytes: &[u8]| -> Result<()> {
-        // The default options carry no time, so the same files pack to the same zip.
-        zip.start_file(name, SimpleFileOptions::default())?;
-        zip.write_all(bytes)?;
-        Ok(())
-    };
-
-    let mut components = Vec::new();
-    for component in Component::ALL {
-        let path = from.join(component.file());
-        let bytes = fs::read(&path).with_context(|| {
-            format!(
-                "Cannot read {}. Build with `cargo build --release` first",
-                path.display()
-            )
-        })?;
-        ensure!(!bytes.is_empty(), "{} is empty", path.display());
-        add(component.file(), &bytes)?;
-        components.push(Part {
-            id: component.id().to_owned(),
-            version: version.to_owned(),
-            file: File::of(&path)?,
-        });
+    let built: Vec<_> = Component::ALL
+        .into_iter()
+        .map(|component| (component.id(), from.join(component.file())))
+        .collect();
+    for (_, path) in &built {
+        ensure!(
+            path.is_file(),
+            "{} isn't there. Build with `cargo build --release` first",
+            path.display()
+        );
     }
+    let programs: Vec<_> = built
+        .iter()
+        .map(|(id, path)| (*id, path.as_path()))
+        .collect();
+    let mut extras = Vec::new();
     for licence in LICENCES {
         let path = root.join(licence);
-        let bytes = fs::read(&path).with_context(|| format!("Cannot read {}", path.display()))?;
-        add(licence, &bytes)?;
+        extras.push((licence, read(&path)?));
     }
-    add("README.txt", README.as_bytes())?;
-    zip.finish()
-        .with_context(|| format!("Cannot finish {}", archive.display()))?;
-
-    let manifest = Manifest {
-        format: infernal_update::FORMAT,
-        product: infernal_install::NAME.to_owned(),
-        version: version.to_owned(),
-        target: infernal_update::TARGET.to_owned(),
-        feed: infernal_net::live::VERSION,
-        history: infernal_store::VERSION,
-        archive: File::of(&archive)?,
-        components,
-    };
-    let path = out.join(MANIFEST);
-    fs::write(&path, manifest.to_json()?)
-        .with_context(|| format!("Cannot write {}", path.display()))?;
-    Ok(manifest)
+    extras.push(("README.txt", README.as_bytes().to_vec()));
+    let extras: Vec<_> = extras
+        .iter()
+        .map(|(name, bytes)| (*name, bytes.as_slice()))
+        .collect();
+    pack(
+        &Contents {
+            product: infernal_install::NAME,
+            version,
+            feed: infernal_net::live::VERSION,
+            history: infernal_store::VERSION,
+            programs: &programs,
+            extras: &extras,
+        },
+        out,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use std::io::Read as _;
+
+    use infernal_update::MANIFEST;
 
     use super::*;
 

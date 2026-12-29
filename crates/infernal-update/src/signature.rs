@@ -47,27 +47,36 @@ pub fn verify_with(keys: &[&str], manifest: &[u8], signature: &[u8]) -> Result<(
     bail!("The release isn't signed by a key this version trusts")
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+/// Keys and signatures a test makes up. None of them is one of the project's.
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing {
     use ssh_key::{HashAlg, LineEnding, PrivateKey, private::Ed25519Keypair};
 
-    use super::*;
-
-    /// A key a test makes up from `seed`, and its public half as [`KEYS`] holds them.
-    pub(crate) fn key(seed: u8) -> (PrivateKey, String) {
+    /// A key made from `seed`, and its public half as [`KEYS`](super::KEYS) holds them.
+    pub fn key(seed: u8) -> (PrivateKey, String) {
         let key = PrivateKey::from(Ed25519Keypair::from_seed(&[seed; 32]));
-        let public = key.public_key().to_openssh().unwrap();
+        let public = key
+            .public_key()
+            .to_openssh()
+            .expect("a made-up key writes as OpenSSH does");
         (key, public)
     }
 
     /// `key`'s signature over `bytes` for `namespace`, as a release publishes it.
-    pub(crate) fn sign(key: &PrivateKey, namespace: &str, bytes: &[u8]) -> Vec<u8> {
+    pub fn sign(key: &PrivateKey, namespace: &str, bytes: &[u8]) -> Vec<u8> {
         key.sign(namespace, HashAlg::Sha512, bytes)
-            .unwrap()
-            .to_pem(LineEnding::LF)
-            .unwrap()
+            .and_then(|signature| signature.to_pem(LineEnding::LF))
+            .expect("a made-up key signs")
             .into_bytes()
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        testing::{key, sign},
+        *,
+    };
 
     #[test]
     fn the_built_in_keys_are_keys() {

@@ -3985,6 +3985,7 @@ dependencies = [
  "infernal-install",
  "infernal-net",
  "infernal-store",
+ "infernal-update",
  "windows-service",
 ]
 
@@ -3993,6 +3994,7 @@ name = "infernal-install"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "infernal-update",
  "tempfile",
  "windows-service",
 ]
@@ -4050,6 +4052,7 @@ dependencies = [
  "sha2 0.11.3",
  "ssh-key",
  "tempfile",
+ "zip",
 ]
 
 [[package]]

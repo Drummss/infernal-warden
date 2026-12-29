@@ -93,7 +93,7 @@ fn hive(layout: &Layout) -> &'static str {
 }
 
 /// Writes the viewer's Start Menu shortcut.
-fn shortcut(layout: &Layout) -> Result<()> {
+pub(crate) fn shortcut(layout: &Layout) -> Result<()> {
     const SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $env:INFERNAL_SHORTCUT) | Out-Null
@@ -131,7 +131,7 @@ pub fn uninstall_command(layout: &Layout) -> String {
 }
 
 /// Writes the entry in Settings > Apps, which lists the install as `version`.
-fn register(layout: &Layout, version: &str) -> Result<()> {
+pub(crate) fn register(layout: &Layout, version: &str) -> Result<()> {
     const SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
 $key = [Microsoft.Win32.Registry]::($env:INFERNAL_HIVE).CreateSubKey($env:INFERNAL_KEY)
@@ -224,7 +224,7 @@ $ErrorActionPreference = 'Stop'
 /// Starts a hidden Windows PowerShell that deletes `exe` once it can, trying for half a
 /// minute, and its folder if that leaves it empty. It first waits for the process
 /// `after` to exit, when that is the one running `exe`.
-fn remove_after_exit(exe: &Path, after: Option<u32>) -> Result<()> {
+pub(crate) fn remove_after_exit(exe: &Path, after: Option<u32>) -> Result<()> {
     use std::os::windows::process::CommandExt;
 
     const SCRIPT: &str = r"

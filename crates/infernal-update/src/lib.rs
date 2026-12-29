@@ -6,7 +6,12 @@
 //! manifest says of it, wherever it was downloaded from. [`Manifest::verified`] reads a
 //! manifest only once its [`signature`] is one of the project's.
 
+#[cfg(windows)]
+pub mod fetch;
+pub mod pack;
 pub mod signature;
+pub mod stage;
+pub mod version;
 
 use std::{
     fs,
@@ -94,7 +99,12 @@ impl Manifest {
     /// The manifest `json` holds, once `signature` is found to be one of the project's
     /// keys' over exactly those bytes. Nothing of `json` is read before that.
     pub fn verified(json: &[u8], signature: &[u8]) -> Result<Self> {
-        signature::verify(json, signature)?;
+        Self::verified_with(signature::KEYS, json, signature)
+    }
+
+    /// As [`Manifest::verified`], with `keys` as the ones that may have signed.
+    pub fn verified_with(keys: &[&str], json: &[u8], signature: &[u8]) -> Result<Self> {
+        signature::verify_with(keys, json, signature)?;
         Self::parse(json)
     }
 
@@ -297,10 +307,14 @@ mod tests {
     #[test]
     fn a_manifest_is_read_only_once_its_signature_is_found_good() -> Result<()> {
         // No test holds the project's key, so nothing a test signs is verified.
-        let (key, _) = signature::tests::key(1);
+        let (key, public) = signature::testing::key(1);
         let json = manifest().to_json()?;
-        let signed = signature::tests::sign(&key, signature::NAMESPACE, json.as_bytes());
+        let signed = signature::testing::sign(&key, signature::NAMESPACE, json.as_bytes());
         assert!(Manifest::verified(json.as_bytes(), &signed).is_err());
+        assert_eq!(
+            Manifest::verified_with(&[&public], json.as_bytes(), &signed)?,
+            manifest()
+        );
         Ok(())
     }
 }

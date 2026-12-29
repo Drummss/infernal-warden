@@ -18,6 +18,7 @@ ctrlc.workspace = true
 infernal-install.workspace = true
 infernal-net.workspace = true
 infernal-store.workspace = true
+infernal-update.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-service.workspace = true

@@ -1,0 +1,23 @@
+# Changelog
+
+What changed in each version, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com), and versions follow
+[Semantic Versioning](https://semver.org).
+
+## Unreleased
+
+The first version, not yet released.
+
+### Added
+
+- A collector that records each program's network activity from Windows' event stream,
+  as a service or from a terminal.
+- A history kept minute by minute for 30 days and hour by hour for a year.
+- A window with Programs, Destinations, New, Live and Settings pages, and a search.
+- Notifications when a program uses the network for the first time.
+- Who made each program, whether it is signed, and which services a service host runs.
+- The country and network of each destination, from databases kept on the computer.
+- Blocking a program through Windows Firewall.
+- Installing, replacing, starting, stopping and uninstalling from Settings.
+- An icon in the notification area that the app stays behind when its window is closed.
+- A notice when the databases of places are old or another version is installed.

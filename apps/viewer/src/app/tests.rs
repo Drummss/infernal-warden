@@ -547,3 +547,55 @@ fn nothing_is_pointed_out_when_all_is_current() {
     let (_, view) = open(&mut ui, Fixture::of(fixture::day()));
     assert!(ui.cx.update(|cx| view.read(cx).advice().is_none()));
 }
+
+/// The window with everything it can know about a program, which the README shows.
+#[test]
+fn a_program_with_everything_known_about_it() {
+    use crate::identity::{Identity, Signature, fixture::Fixture as Identities};
+
+    let mut ui = Ui::new();
+    let history = Fixture::of(fixture::day());
+    history.place(
+        "video.example.com",
+        "US",
+        "United States",
+        "Example Video Inc.",
+    );
+    history.place("api.example.org", "NL", "Netherlands", "Example Cloud B.V.");
+    history.place(
+        "telemetry.example.net",
+        "DE",
+        "Germany",
+        "Example Hosting GmbH",
+    );
+    history.place(
+        "203.0.113.40",
+        "SG",
+        "Singapore",
+        "Example Transit Pte. Ltd.",
+    );
+    let identities = Identities::new([(
+        FIREFOX,
+        Identity {
+            description: Some(String::from("Firefox")),
+            company: Some(String::from("Mozilla Corporation")),
+            signature: Signature::Signed(String::from("Mozilla Corporation")),
+        },
+    )]);
+    let firewall = crate::firewall::fixture::Fixture::new(&[]);
+    let (window, _) = ui.open_view(1180., 760., move |window, cx| {
+        cx.new(|cx| {
+            Viewer::new(
+                history,
+                setup::Fixture::new(setup::running()),
+                crate::live::fixture::Fixture::new(),
+                window,
+                cx,
+            )
+            .identifying(identities)
+            .blocking(firewall, cx)
+        })
+    });
+    ui.settle(window);
+    ui.assert_snapshot(window, "viewer_everything");
+}

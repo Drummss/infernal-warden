@@ -1,6 +1,6 @@
 [package]
 name = "infernal-collector"
-description = "Prints the network activity of each program on this computer"
+description = "Records the network activity of each program on this computer"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,8 +14,12 @@ path = "src/main.rs"
 anyhow.workspace = true
 clap.workspace = true
 ctrlc.workspace = true
+infernal-install.workspace = true
 infernal-net.workspace = true
 infernal-store.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-service.workspace = true
 
 [lints]
 workspace = true

@@ -35,6 +35,11 @@ pub fn default_path() -> Result<PathBuf> {
         .join("history.db"))
 }
 
+/// How long traffic is kept minute by minute before it is added up by the hour.
+pub const BY_THE_MINUTE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// How long traffic is kept at all.
+pub const KEPT: Duration = Duration::from_secs(365 * 24 * 60 * 60);
+
 /// How long to wait for the other side to finish with the database.
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -154,6 +159,38 @@ impl Store {
                 add_name.execute(params![address.to_string(), name, seen])?;
             }
         }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Makes old history smaller, as of `now`. Traffic older than [`BY_THE_MINUTE`] is
+    /// added up by the hour, and traffic older than [`KEPT`] goes, with the names no
+    /// address has been looked up under since.
+    pub fn prune(&mut self, now: SystemTime) -> Result<()> {
+        let now = seconds(now);
+        // Whole hours, so an hour is never half added up.
+        let hourly = (now - BY_THE_MINUTE.as_secs() as i64) / 3600 * 60;
+        let gone = now - KEPT.as_secs() as i64;
+        let transaction = self.connection.transaction()?;
+        transaction.execute(
+            "INSERT INTO flow (minute, program, protocol, address, port,
+                               sent, received, connections)
+             SELECT minute / 60 * 60, program, protocol, address, port,
+                    sum(sent), sum(received), sum(connections)
+             FROM flow WHERE minute < ?1 AND minute % 60 != 0
+             GROUP BY 1, 2, 3, 4, 5
+             ON CONFLICT (minute, program, protocol, address, port) DO UPDATE SET
+                 sent = sent + excluded.sent,
+                 received = received + excluded.received,
+                 connections = connections + excluded.connections",
+            [hourly],
+        )?;
+        transaction.execute(
+            "DELETE FROM flow WHERE minute < ?1 AND minute % 60 != 0",
+            [hourly],
+        )?;
+        transaction.execute("DELETE FROM flow WHERE minute < ?1", [gone / 60])?;
+        transaction.execute("DELETE FROM name WHERE seen < ?1", [gone])?;
         transaction.commit()?;
         Ok(())
     }
@@ -314,6 +351,44 @@ mod tests {
         // Opening it again must not try to create the tables a second time.
         Store::open(&path)?;
         assert_eq!(Store::read(&path)?.report(at(0))?[0].total.sent, 9);
+        Ok(())
+    }
+
+    #[test]
+    fn old_traffic_is_added_up_by_the_hour_and_the_oldest_goes() -> Result<()> {
+        const DAY: u64 = 24 * 60 * 60;
+        let now = 800 * DAY;
+        let mut store = Store::in_memory()?;
+        let old = now - 40 * DAY;
+        let mut first = batch(&[
+            // Two minutes of one hour forty days back, and one of the next hour.
+            traffic(old, Action::Sent, "1.1.1.1:443", 10),
+            traffic(old + 120, Action::Sent, "1.1.1.1:443", 5),
+            traffic(old + 3600, Action::Sent, "1.1.1.1:443", 3),
+            // Yesterday stays by the minute.
+            traffic(now - DAY, Action::Sent, "1.1.1.1:443", 100),
+            traffic(now - DAY + 120, Action::Sent, "1.1.1.1:443", 100),
+            // Two years back goes.
+            traffic(now - 730 * DAY, Action::Sent, "1.1.1.1:443", 7),
+        ]);
+        first.learn(&lookup(now - 730 * DAY, "gone.example.com", "2.2.2.2"));
+        first.learn(&lookup(now - DAY, "kept.example.com", "1.1.1.1"));
+        store.write(&first)?;
+
+        store.prune(at(now))?;
+        // Pruning again changes nothing more.
+        store.prune(at(now))?;
+
+        let count = |sql: &str| -> Result<i64> {
+            Ok(store.connection.query_row(sql, [], |row| row.get(0))?)
+        };
+        assert_eq!(count("SELECT count(*) FROM flow")?, 4);
+        assert_eq!(count("SELECT sum(sent) FROM flow")?, 218);
+        assert_eq!(count("SELECT count(*) FROM name")?, 1);
+        assert_eq!(
+            store.report(at(0))?[0].destinations[0].0,
+            "kept.example.com"
+        );
         Ok(())
     }
 

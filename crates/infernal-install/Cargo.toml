@@ -1,0 +1,17 @@
+[package]
+name = "infernal-install"
+description = "Installs the supervisor's programs for the whole computer and reports what is installed"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-service.workspace = true
+
+[lints]
+workspace = true

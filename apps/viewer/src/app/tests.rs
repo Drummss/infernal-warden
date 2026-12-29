@@ -9,6 +9,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, test::TestWindowExt as 
 use super::{Period, REFRESH, Shown, Viewer};
 use crate::{
     history::fixture::{self, Fixture},
+    setup::fixture as setup,
     ui_test::Ui,
 };
 
@@ -16,8 +17,16 @@ const FIREFOX: &str = r"C:\Program Files\Mozilla Firefox\firefox.exe";
 const SYNC: &str = r"C:\Users\you\AppData\Local\Sync\sync-client.exe";
 
 fn open(ui: &mut Ui, history: Arc<Fixture>) -> (AnyWindowHandle, Entity<Viewer>) {
+    open_with(ui, history, setup::Fixture::new(setup::running()))
+}
+
+pub(crate) fn open_with(
+    ui: &mut Ui,
+    history: Arc<Fixture>,
+    setup: Arc<setup::Fixture>,
+) -> (AnyWindowHandle, Entity<Viewer>) {
     ui.open_view(1100., 640., move |_, cx| {
-        cx.new(|cx| Viewer::new(history, cx))
+        cx.new(|cx| Viewer::new(history, setup, cx))
     })
 }
 

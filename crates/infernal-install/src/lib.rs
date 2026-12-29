@@ -25,8 +25,6 @@ use anyhow::{Context, Result};
 
 #[cfg(windows)]
 pub use elevation::{elevate, is_elevated};
-#[cfg(windows)]
-pub use service::ServiceState;
 
 /// The name in the Start Menu and in Settings > Apps, and of the install folder.
 pub const NAME: &str = "Infernal Supervisor";
@@ -114,13 +112,12 @@ impl Layout {
         self.folder.join(component.file())
     }
 
-    /// The installed copy of `component`, if there is one.
+    /// The installed copy of `component`, if there is one. A program whose record is
+    /// gone was uninstalled while it ran, and goes once it exits.
     pub fn installed(&self, component: Component) -> Option<Installed> {
         let path = self.exe(component);
-        path.is_file().then(|| Installed {
-            version: versions::read(&self.folder, component),
-            path,
-        })
+        let version = versions::read(&self.folder, component)?;
+        path.is_file().then_some(Installed { path, version })
     }
 }
 
@@ -128,12 +125,24 @@ impl Layout {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Installed {
     pub path: PathBuf,
-    /// The version it was installed as, unless the record of it is gone.
-    pub version: Option<String>,
+    /// The version it was installed as.
+    pub version: String,
+}
+
+/// How the collector's service is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceState {
+    /// Windows has no such service.
+    Missing,
+    Stopped,
+    Starting,
+    Running,
+    Stopping,
+    /// Windows wouldn't say.
+    Unknown,
 }
 
 /// What is installed, and whether the service is running.
-#[cfg(windows)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub collector: Option<Installed>,
@@ -142,11 +151,13 @@ pub struct Status {
 }
 
 /// What is installed under `layout`, and how the service is doing. Needs no rights.
-#[cfg(windows)]
 pub fn status(layout: &Layout) -> Status {
     Status {
         collector: layout.installed(Component::Collector),
+        #[cfg(windows)]
         service: service::state(),
+        #[cfg(not(windows))]
+        service: ServiceState::Missing,
         viewer: layout.installed(Component::Viewer),
     }
 }

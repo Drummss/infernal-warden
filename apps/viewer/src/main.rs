@@ -10,6 +10,7 @@ mod assets;
 mod components;
 mod format;
 mod history;
+mod setup;
 mod theme;
 #[cfg(test)]
 mod ui_test;
@@ -23,7 +24,9 @@ use gpui_kit::{
 use crate::{app::Viewer, assets::AppAssets, history::Local};
 
 fn main() {
-    let history = Arc::new(Local::new(std::env::args_os().nth(1).map(Into::into)));
+    let database: Option<std::path::PathBuf> = std::env::args_os().nth(1).map(Into::into);
+    let history = Arc::new(Local::new(database.clone()));
+    let setup = Arc::new(setup::Local::new(database));
     gpui_kit::application()
         .with_assets(AppAssets)
         .run(move |cx: &mut App| {
@@ -36,8 +39,10 @@ fn main() {
                 window_min_size: Some(size(px(1040.), px(560.))),
                 ..TitleBar::window_options()
             };
-            gpui_kit::open_window(options, cx, |_, cx| cx.new(|cx| Viewer::new(history, cx)))
-                .detach_and_log_err(cx);
+            gpui_kit::open_window(options, cx, |_, cx| {
+                cx.new(|cx| Viewer::new(history, setup, cx))
+            })
+            .detach_and_log_err(cx);
             cx.activate(true);
         });
 }

@@ -4,7 +4,10 @@ use std::borrow::Cow;
 
 use gpui_kit::{AssetSource, Result, SharedString, assets::Assets};
 
-gpui_kit::assets::icon_assets!(ExtraIcons, [Activity, ArrowDown, ArrowUp, Radar]);
+gpui_kit::assets::icon_assets!(
+    ExtraIcons,
+    [Activity, AppWindow, ArrowDown, ArrowUp, Database, Radar]
+);
 
 pub struct AppAssets;
 

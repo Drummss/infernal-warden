@@ -1,5 +1,5 @@
-//! Tabs drawn as one segmented control filling its place, such as the sidebar's choice of
-//! how far back to look, with the one shown raised.
+//! Tabs drawn as one segmented control, such as the window's pages or the choice of how
+//! far back to look, with the one shown raised.
 
 use gpui_kit::{
     App, ClickEvent, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
@@ -14,6 +14,7 @@ use crate::theme::{self, color};
 #[derive(IntoElement, Default)]
 pub struct Segmented {
     tabs: Vec<(SharedString, SharedString, bool, OnClick)>,
+    fill: bool,
 }
 
 impl Segmented {
@@ -32,12 +33,20 @@ impl Segmented {
             .push((id.into(), label.into(), selected, Box::new(on_click)));
         self
     }
+
+    /// Takes the width it is given, shared equally between the tabs.
+    pub fn fill(mut self) -> Self {
+        self.fill = true;
+        self
+    }
 }
 
 impl RenderOnce for Segmented {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let fill = self.fill;
         h_flex()
-            .w_full()
+            .when(fill, |bar| bar.w_full())
+            .when(!fill, |bar| bar.flex_none())
             .gap(px(2.))
             .p(px(2.))
             .rounded(theme::RADIUS)
@@ -53,10 +62,10 @@ impl RenderOnce for Segmented {
                             .id(id)
                             .h(px(28.))
                             .px(px(12.))
-                            .flex_1()
                             .flex()
                             .items_center()
                             .justify_center()
+                            .when(fill, |tab| tab.flex_1())
                             .rounded(theme::RADIUS_SM)
                             .cursor_pointer()
                             .focusable()
@@ -92,12 +101,28 @@ mod tests {
         let mut ui = Ui::new();
         let window = ui.preview(280., 60., |_, _| {
             Segmented::new()
+                .fill()
                 .tab("hour", "1 hour", false, |_, _, _| {})
                 .tab("day", "24 hours", true, |_, _, _| {})
                 .tab("week", "7 days", false, |_, _, _| {})
                 .into_any_element()
         });
         ui.assert_snapshot(window.into(), "segmented");
+    }
+
+    #[test]
+    fn tabs_take_only_the_room_they_need_unless_told_to_fill() {
+        let mut ui = Ui::new();
+        let window = ui.preview(420., 60., |_, _| {
+            h_flex()
+                .child(
+                    Segmented::new()
+                        .tab("programs", "Programs", true, |_, _, _| {})
+                        .tab("settings", "Settings", false, |_, _, _| {}),
+                )
+                .into_any_element()
+        });
+        ui.assert_snapshot(window.into(), "segmented_pages");
     }
 
     #[test]

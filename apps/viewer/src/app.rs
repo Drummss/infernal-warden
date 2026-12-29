@@ -4,8 +4,9 @@
 //! The history is read again every few seconds, off the window's thread, so what the
 //! collector records while the window is open shows without asking.
 
+mod settings_page;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::{
     sync::Arc,
@@ -15,22 +16,53 @@ use std::{
 use anyhow::Result;
 use gpui_kit::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
-    Styled, Task, Window,
+    StatefulInteractiveElement as _, Styled, Task, TestSupportExt as _, Window,
     assets::IconName,
     component::{TitleBar, h_flex, scroll::ScrollableElement, v_flex},
     div, px, relative,
 };
+use infernal_install::{Component, ServiceState, setup::Action};
 use infernal_store::ProgramUsage;
 
 use crate::{
     components::{DestinationTable, ProgramRow, Segmented, icon, notice, stat},
     format,
     history::History,
+    setup::{Components, Setup},
     theme::{self, color},
 };
 
 /// How often the history is read again.
 const REFRESH: Duration = Duration::from_secs(5);
+
+/// How often what is installed, and how the service is doing, is asked again.
+const SETUP_REFRESH: Duration = Duration::from_secs(3);
+
+/// What the window shows under its toolbar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Programs,
+    Settings,
+}
+
+impl Page {
+    const ALL: [Page; 2] = [Page::Programs, Page::Settings];
+
+    /// Its tab's id.
+    fn id(self) -> &'static str {
+        match self {
+            Page::Programs => "page-programs",
+            Page::Settings => "page-settings",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Page::Programs => "Programs",
+            Page::Settings => "Settings",
+        }
+    }
+}
 
 /// How far back the window looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,17 +131,144 @@ pub struct Viewer {
     selected: Option<String>,
     /// Reads the history now and then again every [`REFRESH`]. Replacing it reads at once.
     refresh: Task<()>,
+    setup: Arc<dyn Setup>,
+    page: Page,
+    /// What is installed, once asked, or why that can't be told.
+    components: Option<Result<Components, String>>,
+    /// Asks what is installed now and then again every [`SETUP_REFRESH`].
+    watch_setup: Task<()>,
+    /// The change to what is installed that is under way.
+    changing: Option<Task<()>>,
+    /// Why the last change failed.
+    change_problem: Option<String>,
 }
 
 impl Viewer {
-    pub fn new(history: Arc<dyn History>, cx: &mut Context<Self>) -> Self {
+    pub fn new(history: Arc<dyn History>, setup: Arc<dyn Setup>, cx: &mut Context<Self>) -> Self {
         Self {
             history,
             period: Period::Day,
             shown: Shown::Reading,
             selected: None,
             refresh: Self::watch(cx),
+            setup,
+            page: Page::Programs,
+            components: None,
+            watch_setup: Self::watch_setup(cx),
+            changing: None,
+            change_problem: None,
         }
+    }
+
+    fn watch_setup(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(setup) = this.update(cx, |this, _| this.setup.clone()) else {
+                    break;
+                };
+                let components = cx
+                    .background_executor()
+                    .spawn(async move { setup.components() })
+                    .await
+                    .map_err(|error| format!("{error:#}"));
+                let shown = this.update(cx, |this, cx| {
+                    if this.components.as_ref() != Some(&components) {
+                        this.components = Some(components);
+                        cx.notify();
+                    }
+                });
+                if shown.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(SETUP_REFRESH).await;
+            }
+        })
+    }
+
+    /// Makes a change to what is installed, unless one is under way. Windows asks for
+    /// administrator rights before anything changes.
+    fn change(&mut self, action: Action, component: Option<Component>, cx: &mut Context<Self>) {
+        if self.changing.is_some() {
+            return;
+        }
+        // Uninstalling the viewer this window runs from leaves nothing to show.
+        let closes = action == Action::Uninstall
+            && component != Some(Component::Collector)
+            && matches!(&self.components, Some(Ok(components)) if components.installed_copy);
+        let setup = self.setup.clone();
+        self.change_problem = None;
+        self.changing = Some(cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { setup.change(action, component) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.changing = None;
+                match result {
+                    Ok(()) if closes => cx.quit(),
+                    Ok(()) => {}
+                    Err(error) => this.change_problem = Some(format!("{error:#}")),
+                }
+                this.watch_setup = Self::watch_setup(cx);
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.page = page;
+        cx.notify();
+    }
+
+    /// The strip under the title bar: the pages, and whether anything is recording.
+    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut pages = Segmented::new();
+        for page in Page::ALL {
+            pages = pages.tab(
+                page.id(),
+                page.label(),
+                page == self.page,
+                cx.listener(move |this, _, _, cx| this.set_page(page, cx)),
+            );
+        }
+        let recording = match &self.components {
+            Some(Ok(components)) => match components.service {
+                ServiceState::Running => Some((theme::SUCCESS, "Recording")),
+                ServiceState::Missing => Some((theme::WARNING, "Collector not installed")),
+                ServiceState::Stopped => Some((theme::WARNING, "Collector stopped")),
+                ServiceState::Starting => Some((theme::INFO, "Collector starting")),
+                ServiceState::Stopping => Some((theme::INFO, "Collector stopping")),
+                ServiceState::Unknown => None,
+            },
+            _ => None,
+        };
+        h_flex()
+            .flex_none()
+            .h(px(48.))
+            .px(px(12.))
+            .gap(px(12.))
+            .bg(color(theme::SIDEBAR))
+            .border_b_1()
+            .border_color(color(theme::BORDER))
+            .child(pages)
+            .child(div().flex_1())
+            .children(recording.map(|(hex, label)| {
+                h_flex()
+                    .id("recording")
+                    .h(theme::COMPACT)
+                    .px(px(10.))
+                    .gap(px(7.))
+                    .rounded(theme::RADIUS_SM)
+                    .cursor_pointer()
+                    .hover(|light| light.bg(color(theme::HEADING)))
+                    .text_size(theme::ROW)
+                    .text_color(color(theme::TEXT_SECONDARY))
+                    .on_click(cx.listener(|this, _, _, cx| this.set_page(Page::Settings, cx)))
+                    .child(div().size(px(7.)).rounded_full().bg(color(hex)))
+                    .child(label)
+                    .test_support()
+            }))
     }
 
     fn watch(cx: &mut Context<Self>) -> Task<()> {
@@ -173,7 +332,7 @@ impl Viewer {
     }
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut periods = Segmented::new();
+        let mut periods = Segmented::new().fill();
         for period in Period::ALL {
             periods = periods.tab(
                 period.id(),
@@ -322,13 +481,20 @@ impl Render for Viewer {
                         ),
                 ),
             )
-            .child(
-                h_flex()
+            .child(self.render_toolbar(cx))
+            .child(match self.page {
+                Page::Programs => h_flex()
                     .flex_1()
                     .min_h(px(0.))
                     .items_stretch()
                     .child(self.render_sidebar(cx))
-                    .child(div().flex_1().min_w(px(0.)).child(self.render_main())),
-            )
+                    .child(div().flex_1().min_w(px(0.)).child(self.render_main()))
+                    .into_any_element(),
+                Page::Settings => div()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .child(self.render_settings(cx))
+                    .into_any_element(),
+            })
     }
 }

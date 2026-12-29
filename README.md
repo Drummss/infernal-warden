@@ -11,13 +11,39 @@ so it needs no driver. It sees destinations and sizes, not contents.
 - `crates/infernal-net` subscribes to the events and names the program behind each one.
 - `crates/infernal-store` keeps the history in a SQLite database: totals for each minute,
   program and remote end, and the names that addresses were looked up under.
-- `apps/collector` records into the history and reports from it.
+- `crates/infernal-install` installs the programs for the whole computer, controls the
+  collector's service, and reports what is installed.
+- `apps/collector` records into the history, as a service or from a terminal, and reports
+  from it.
 - `apps/viewer` is the window: each program that used the network, and where its traffic
   went.
 
-## Recording
+## Installing
 
-Starting a trace session needs administrator rights, so record from an elevated terminal:
+Run the viewer from wherever it was built or unpacked, with `supervisor-collector.exe`
+beside it, and open Settings. Each part is listed with whether it is installed, where, at
+which version, and for the collector whether its service is running, and has buttons to
+install, replace, start, stop and uninstall it. Windows asks for administrator rights each
+time, since the parts install for the whole computer:
+
+- The collector becomes a Windows service that records from boot, whoever is signed in.
+- The viewer gets a Start Menu shortcut.
+
+Both go in `%ProgramFiles%\Infernal Supervisor`, which only administrators can write to,
+and the install is listed in Settings > Apps. The same changes can be made from a terminal:
+
+```powershell
+.\target\debug\supervisor-collector.exe setup install
+```
+
+`setup` takes `install`, `uninstall`, `start` or `stop`, and then `collector` or `viewer`
+to change only one. Uninstalling leaves the history. If the service stops by itself,
+`collector.log` beside the history says why.
+
+## Recording by hand
+
+The collector also records from a terminal without being installed. Starting a trace
+session needs administrator rights, so use an elevated one:
 
 ```powershell
 cargo build
@@ -26,7 +52,8 @@ cargo build
 
 It runs until Ctrl+C, printing each event, then a summary of the run. `--seconds 30` stops
 it by itself, `--quiet` leaves out the events, and `--loopback` keeps traffic between
-programs on this computer.
+programs on this computer. It takes the trace session over from the service, so stop the
+service first.
 
 ## Reading the history
 
@@ -37,7 +64,8 @@ This needs no special rights:
 ```
 
 The history is at `%ProgramData%\Infernal Supervisor\history.db`, which the collector
-writes as administrator and anyone can read. `--database` names another file.
+writes as administrator and anyone can read. `--database` names another file. Traffic is
+kept minute by minute for 30 days and hour by hour for a year, then dropped.
 
 ## The window
 

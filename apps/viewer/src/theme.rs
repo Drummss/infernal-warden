@@ -38,14 +38,19 @@ pub const ON_ACCENT: u32 = 0xFFFFFF;
 pub const SUCCESS: u32 = 0x7FCB8F;
 pub const INFO: u32 = 0x8AA4FF;
 pub const WARNING: u32 = 0xE5B94E;
-/// What the kit draws a dangerous action in.
+/// What went wrong, and what the kit draws a dangerous action in.
 pub const REMOVED: u32 = 0xF2A8A8;
+/// The edge and ground of a card that says what went wrong.
+pub const DANGER_BORDER: u32 = 0x5A2A2E;
+pub const DANGER_SURFACE: u32 = 0x1C1517;
 
 pub const BODY: Pixels = px(14.);
 pub const ROW: Pixels = px(13.);
 pub const META: Pixels = px(12.);
 pub const SIDEBAR_WIDTH: Pixels = px(280.);
 
+/// The height of a card's buttons.
+pub const COMPACT: Pixels = px(28.);
 /// Corners: small for pills and tabs, the kit's controls, and cards.
 pub const RADIUS_SM: Pixels = px(6.);
 pub const RADIUS: Pixels = px(8.);

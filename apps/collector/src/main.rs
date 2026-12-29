@@ -165,10 +165,16 @@ mod windows {
                 report,
             } => {
                 let result = change(action.action(), component.map(Part::component));
-                if let (Err(error), Some(report)) = (&result, report) {
-                    let _ = std::fs::write(report, format!("{error:#}"));
+                // One line, for the viewer to show as it is.
+                if let Err(error) = result {
+                    let why = format!("{error:#}");
+                    if let Some(report) = report {
+                        let _ = std::fs::write(report, &why);
+                    }
+                    eprintln!("{why}");
+                    std::process::exit(1);
                 }
-                result
+                Ok(())
             }
             Command::Service => service::run(),
         }

@@ -26,31 +26,28 @@ pub fn install(layout: &Layout, component: Component, from: &Path, version: &str
 }
 
 /// Removes `component`'s program, with the viewer's shortcut. With nothing left
-/// installed, the entry in Settings > Apps and the folder go too. When `current` is the
-/// program being removed, it goes once this process has exited.
+/// installed, the entry in Settings > Apps and the folder go too. A program that is
+/// running, `current` or another, goes once it has exited.
 pub fn uninstall(layout: &Layout, component: Component, current: &Path) -> Result<()> {
     let exe = layout.exe(component);
     if component == Component::Viewer {
         remove(&layout.shortcut)?;
     }
     versions::write(&layout.folder, component, None)?;
+    // Windows doesn't allow deleting a program while it runs: this one, or a viewer
+    // left open. Such a program goes once it has exited.
     let running = is_same_file(current, &exe);
-    if !running {
-        remove(&exe).with_context(|| {
-            format!(
-                "Cannot remove {}. Close it if it's running and try again",
-                exe.display()
-            )
-        })?;
-    }
+    let in_use = !running && exe.is_file() && remove(&exe).is_err();
     let left = Component::ALL
         .into_iter()
-        .any(|other| other != component && layout.exe(other).is_file());
+        .any(|other| other != component && versions::read(&layout.folder, other).is_some());
     if !left {
         unregister(layout)?;
     }
     if running {
-        remove_after_exit(&exe)?;
+        remove_after_exit(&exe, Some(std::process::id()))?;
+    } else if in_use {
+        remove_after_exit(&exe, None)?;
     } else {
         // Only an empty folder goes.
         let _ = fs::remove_dir(&layout.folder);
@@ -224,14 +221,15 @@ $ErrorActionPreference = 'Stop'
     Ok(())
 }
 
-/// Starts a hidden Windows PowerShell that waits for this process to exit, then deletes
-/// `exe`, which Windows doesn't allow while it runs, and its folder if that leaves it empty.
-fn remove_after_exit(exe: &Path) -> Result<()> {
+/// Starts a hidden Windows PowerShell that deletes `exe` once it can, trying for half a
+/// minute, and its folder if that leaves it empty. It first waits for the process
+/// `after` to exit, when that is the one running `exe`.
+fn remove_after_exit(exe: &Path, after: Option<u32>) -> Result<()> {
     use std::os::windows::process::CommandExt;
 
     const SCRIPT: &str = r"
 $exe = $env:INFERNAL_EXE
-Wait-Process -Id ([int]$env:INFERNAL_PID) -ErrorAction SilentlyContinue
+if ($env:INFERNAL_PID) { Wait-Process -Id ([int]$env:INFERNAL_PID) -ErrorAction SilentlyContinue }
 for ($i = 0; $i -lt 30 -and (Test-Path -LiteralPath $exe); $i++) {
     Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $exe) { Start-Sleep -Seconds 1 }
@@ -255,7 +253,10 @@ if ((Test-Path -LiteralPath $folder) -and -not (Get-ChildItem -LiteralPath $fold
                 SCRIPT,
             ])
             .env("INFERNAL_EXE", exe)
-            .env("INFERNAL_PID", std::process::id().to_string())
+            .env(
+                "INFERNAL_PID",
+                after.map(|pid| pid.to_string()).unwrap_or_default(),
+            )
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -321,7 +322,7 @@ if ($key) { $key.GetValue($env:NAME) } else { 'no key' }
             layout.installed(Component::Collector),
             Some(crate::Installed {
                 path: layout.exe(Component::Collector),
-                version: Some(String::from("0.1.0")),
+                version: String::from("0.1.0"),
             })
         );
         assert_eq!(layout.installed(Component::Viewer), None);
@@ -361,6 +362,8 @@ if ($key) { $key.GetValue($env:NAME) } else { 'no key' }
         fs::create_dir_all(&layout.folder)?;
         let exe = layout.exe(Component::Collector);
         fs::write(&exe, b"collector")?;
+        // A program with no record of its version doesn't count as installed.
+        assert_eq!(layout.installed(Component::Collector), None);
         install(&layout, Component::Collector, &exe, "0.3.0")?;
         assert_eq!(fs::read(&exe)?, b"collector");
         assert_eq!(value(&layout, "DisplayVersion")?, "0.3.0");

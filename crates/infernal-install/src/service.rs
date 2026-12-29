@@ -17,7 +17,7 @@ use windows_service::{
     service_manager::{ServiceManager, ServiceManagerAccess},
 };
 
-use crate::{SERVICE, SERVICE_ARGUMENT, SERVICE_TITLE};
+use crate::{SERVICE, SERVICE_ARGUMENT, SERVICE_TITLE, ServiceState};
 
 /// What Windows says when asked for a service it doesn't have.
 const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
@@ -25,19 +25,6 @@ const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
 const ERROR_SERVICE_NOT_ACTIVE: i32 = 1062;
 /// How long a start or stop may take before it counts as failed.
 const PATIENCE: Duration = Duration::from_secs(20);
-
-/// How the service is doing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ServiceState {
-    /// Windows has no such service.
-    Missing,
-    Stopped,
-    Starting,
-    Running,
-    Stopping,
-    /// Windows wouldn't say.
-    Unknown,
-}
 
 /// How the service is doing. Needs no rights.
 pub fn state() -> ServiceState {

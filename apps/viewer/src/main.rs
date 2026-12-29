@@ -5,6 +5,7 @@
 // No console window behind the app in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod alerts;
 mod app;
 mod assets;
 mod components;
@@ -49,6 +50,7 @@ fn main() {
                         window,
                         cx,
                     )
+                    .alerting(std::rc::Rc::new(alerts::Local))
                 })
             })
             .detach_and_log_err(cx);

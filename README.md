@@ -82,7 +82,9 @@ It needs no special rights either, and looks back over the last hour, 24 hours o
 - Destinations turns that around: each place traffic went, and the programs that reached
   it.
 - New lists the destinations each program reached for the first time, newest first, and
-  marks the programs that had never used the network before.
+  marks the programs that had never used the network before. Its tab counts those that
+  arrived since it was last looked at, and while the window is open a program using the
+  network for the first time shows a Windows notification.
 
 The search box narrows either list to the programs and destinations with the text in
 their names. The window reads the history again every five seconds, so what the collector

@@ -14,6 +14,7 @@ mod settings_page;
 pub(crate) mod tests;
 
 use std::{
+    collections::HashSet,
     rc::Rc,
     sync::Arc,
     time::{Duration, SystemTime},
@@ -37,6 +38,7 @@ use infernal_install::{Component, ServiceState, setup::Action};
 use infernal_net::live::Activity;
 
 use crate::{
+    alerts::Alerts,
     components::{ProgramRow, Segmented, icon, notice},
     history::{History, Read},
     live::Live,
@@ -49,6 +51,10 @@ const REFRESH: Duration = Duration::from_secs(5);
 
 /// How often what is installed, and how the service is doing, is asked again.
 const SETUP_REFRESH: Duration = Duration::from_secs(3);
+
+/// How long after a first contact the history may take to hold it: the collector writes
+/// each minute as it ends, and files a contact under the minute it began in.
+const CONTACT_DELAY: Duration = Duration::from_secs(3 * 60);
 
 /// How often the live feed is asked what arrived.
 const LIVE_REFRESH: Duration = Duration::from_millis(500);
@@ -190,6 +196,13 @@ pub struct Viewer {
     recent: Vec<Activity>,
     /// Asks the feed what arrived, every [`LIVE_REFRESH`].
     _watch_live: Task<()>,
+    /// The first contacts read so far, each a program and a destination, and when the
+    /// history was last read. Nothing until the first read.
+    known: Option<(HashSet<(String, String)>, SystemTime)>,
+    /// How many first contacts arrived since the New page was last looked at.
+    unseen: usize,
+    /// Says when a program uses the network for the first time.
+    alerts: Option<Rc<dyn Alerts>>,
 }
 
 impl Viewer {
@@ -225,6 +238,63 @@ impl Viewer {
             live_connected: false,
             recent: Vec::new(),
             _watch_live: Self::watch_live(cx),
+            known: None,
+            unseen: 0,
+            alerts: None,
+        }
+    }
+
+    /// Notifies through `alerts` when a program uses the network for the first time
+    /// while the window is open.
+    pub fn alerting(mut self, alerts: Rc<dyn Alerts>) -> Self {
+        self.alerts = Some(alerts);
+        self
+    }
+
+    /// Takes note of the first contacts in a read: those that happened since the last
+    /// one count as unseen until the New page is looked at, and a program new to the
+    /// network is worth a notification.
+    fn notice_contacts(&mut self, read: &Read) {
+        let now = SystemTime::now();
+        let key = |contact: &infernal_store::Contact| {
+            (contact.program.clone(), contact.destination.clone())
+        };
+        let Some((known, last)) = &mut self.known else {
+            // What the history held when the window opened is not news.
+            self.known = Some((read.contacts.iter().map(key).collect(), now));
+            return;
+        };
+        // A longer period brings older contacts for the first time too; those are not new.
+        let recent = *last - CONTACT_DELAY;
+        let mut fresh = Vec::new();
+        for contact in &read.contacts {
+            if known.insert(key(contact)) && contact.at >= recent {
+                fresh.push(contact);
+            }
+        }
+        *last = now;
+        if self.page != Page::New {
+            self.unseen += fresh.len();
+        }
+        let programs: Vec<&str> = fresh
+            .iter()
+            .filter(|contact| contact.new_program)
+            .map(|contact| crate::format::name(&contact.program))
+            .collect();
+        if let (Some(alerts), Some(first)) = (&self.alerts, programs.first()) {
+            let title = match programs.len() {
+                1 => format!("{first} used the network for the first time"),
+                count => format!("{count} programs used the network for the first time"),
+            };
+            let body = match programs.len() {
+                1 => fresh
+                    .iter()
+                    .find(|contact| contact.new_program)
+                    .map(|contact| format!("It reached {}.", contact.destination))
+                    .unwrap_or_default(),
+                _ => programs.join(", "),
+            };
+            alerts.tell(&title, &body);
         }
     }
 
@@ -314,6 +384,9 @@ impl Viewer {
 
     fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
+        if page == Page::New {
+            self.unseen = 0;
+        }
         cx.notify();
     }
 
@@ -350,6 +423,7 @@ impl Viewer {
                 if !kept {
                     self.selected = read.usage.first().map(|program| program.program.clone());
                 }
+                self.notice_contacts(&read);
                 Shown::History(read)
             }
             Ok(None) => Shown::NoHistory,
@@ -439,9 +513,14 @@ impl Viewer {
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut pages = Segmented::new();
         for page in Page::ALL {
+            // The New tab counts what arrived since it was last looked at.
+            let label = match page {
+                Page::New if self.unseen > 0 => format!("New · {}", self.unseen),
+                _ => page.label().to_owned(),
+            };
             pages = pages.tab(
                 page.id(),
-                page.label(),
+                label,
                 page == self.page,
                 cx.listener(move |this, _, _, cx| this.set_page(page, cx)),
             );

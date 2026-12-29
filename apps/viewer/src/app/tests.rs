@@ -268,3 +268,66 @@ fn a_period_with_no_first_contacts_says_nothing_is_new() {
     click(&mut ui, window, "page-new");
     ui.assert_snapshot(window, "new_page_nothing");
 }
+
+#[test]
+fn first_contacts_while_open_are_counted_and_a_new_program_is_announced() {
+    let mut ui = Ui::new();
+    let history = Fixture::of(fixture::day());
+    // Already in the history when the window opens, so not news.
+    history.contact(
+        Duration::from_secs(60 * 60),
+        FIREFOX,
+        "cdn.example.net",
+        false,
+    );
+    let alerts = crate::alerts::fixture::Fixture::new();
+    let (window, view) = {
+        let (history, alerts) = (history.clone(), alerts.clone());
+        ui.open_view(1180., 760., move |window, cx| {
+            cx.new(|cx| {
+                Viewer::new(
+                    history,
+                    setup::Fixture::new(setup::running()),
+                    crate::live::fixture::Fixture::new(),
+                    window,
+                    cx,
+                )
+                .alerting(alerts)
+            })
+        })
+    };
+    assert_eq!(ui.cx.update(|cx| view.read(cx).unseen), 0);
+
+    history.contact(Duration::ZERO, FIREFOX, "fonts.example.org", false);
+    history.contact(
+        Duration::ZERO,
+        r"C:\Tools\updater.exe",
+        "updates.example.com",
+        true,
+    );
+    ui.cx.advance_clock(REFRESH);
+    ui.settle(window);
+    assert_eq!(ui.cx.update(|cx| view.read(cx).unseen), 2);
+    assert_eq!(
+        *alerts.said.borrow(),
+        [(
+            String::from("updater.exe used the network for the first time"),
+            String::from("It reached updates.example.com."),
+        )]
+    );
+    ui.assert_snapshot(window, "viewer_unseen");
+
+    // The same contacts read again are not news, and a longer period's older ones aren't.
+    history.contact(
+        Duration::from_secs(3 * 24 * 60 * 60),
+        SYNC,
+        "old.example.com",
+        true,
+    );
+    click(&mut ui, window, "period-week");
+    assert_eq!(ui.cx.update(|cx| view.read(cx).unseen), 2);
+    assert_eq!(alerts.said.borrow().len(), 1);
+
+    click(&mut ui, window, "page-new");
+    assert_eq!(ui.cx.update(|cx| view.read(cx).unseen), 0);
+}

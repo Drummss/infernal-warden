@@ -64,6 +64,10 @@ in `apps/viewer/snapshots/`.
 - `UPDATE_SNAPSHOTS=1 cargo test -p infernal-viewer` replaces the images of views that
   changed on purpose. Look at what changed before committing it.
 - A mismatch writes what was drawn, and a diff, under `target/ui-snapshots/`.
+- The images only match on a machine with the same graphics driver as the one that made
+  them, and the checks on GitHub have no graphics adapter. They run with
+  `SKIP_SNAPSHOTS=1`, which compares no images and runs the rest of each test. So run
+  the tests yourself before a change to a view goes in.
 
 The images in `docs/screenshots/` are copies of a few of these for the README. Copy them
 again when the views they show change.

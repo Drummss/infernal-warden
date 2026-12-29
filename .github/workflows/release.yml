@@ -36,6 +36,9 @@ jobs:
 
       # No cache: a release is built from nothing but the tagged commit.
       - name: Test
+        env:
+          # As in the checks: the runner can't draw the viewer's screenshots.
+          SKIP_SNAPSHOTS: "1"
         run: cargo test --locked
 
       - name: Build

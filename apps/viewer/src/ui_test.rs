@@ -18,6 +18,11 @@
 //! colour emoji font also keeps symbols such as ✓ in Segoe UI Symbol: GPUI's wgpu
 //! renderer fails on a colour glyph from cosmic-text, and the device it shares with every
 //! test then fails them all.
+//!
+//! Screenshots only match on a machine with the same graphics driver, and drawing one
+//! needs a graphics adapter at all. With `SKIP_SNAPSHOTS=1`, which the checks on GitHub
+//! set, no renderer is made and [`Ui::assert_snapshot`] compares nothing, while
+//! everything else a test does (its clicks, and what it reads of the view) still runs.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -78,6 +83,9 @@ impl Ui {
             .add_fonts(fonts)
             .expect("the Windows fonts load");
         let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(AppAssets), || {
+            if skips_snapshots() {
+                return Ok(None);
+            }
             gpui_renderer_wgpu::WgpuHeadlessRenderer::new().map(|renderer| {
                 Some(Box::new(renderer) as Box<dyn gpui_kit::PlatformHeadlessRenderer>)
             })
@@ -169,6 +177,10 @@ impl Ui {
     /// Compares the window with the screenshot saved as `name`; see the module's notes.
     #[track_caller]
     pub fn assert_snapshot(&mut self, window: AnyWindowHandle, name: &str) {
+        if skips_snapshots() {
+            self.settle(window);
+            return;
+        }
         let actual = self.screenshot(window);
         let expected_path = snapshots_dir().join(format!("{name}.png"));
         let update = std::env::var_os("UPDATE_SNAPSHOTS").is_some_and(|value| value != "0");
@@ -210,6 +222,11 @@ impl Ui {
             panic!("{message}");
         }
     }
+}
+
+/// Whether this run leaves screenshots out; see the module's notes.
+fn skips_snapshots() -> bool {
+    std::env::var_os("SKIP_SNAPSHOTS").is_some_and(|value| value != "0")
 }
 
 /// A view that draws a closure's element, padded, in the app's colours and type.

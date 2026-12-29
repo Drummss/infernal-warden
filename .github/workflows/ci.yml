@@ -48,5 +48,10 @@ jobs:
       - name: Lint
         run: cargo clippy --locked --all-targets -- -D warnings
 
+      # The runner has no graphics adapter to draw the viewer's screenshots with, and
+      # they only match on the machine that made them. Everything else in those tests
+      # still runs.
       - name: Test
+        env:
+          SKIP_SNAPSHOTS: "1"
         run: cargo test --locked

@@ -45,17 +45,18 @@ fn an_install_shows_where_it_is_and_that_it_runs() {
 }
 
 #[test]
-fn nothing_installed_offers_to_install_each_part() {
+fn nothing_installed_offers_to_install_everything_at_once() {
     let mut ui = Ui::new();
     let setup = Fixture::new(fixture::fresh());
     let (window, view) = open(&mut ui, setup.clone());
     ui.assert_snapshot(window, "settings_fresh");
+    // A part has no card of its own until it is installed.
+    assert!(ui.window(window, |window, _| {
+        window.try_find("collector-install").is_none()
+    }));
 
-    click(&mut ui, window, "collector-install");
-    assert_eq!(
-        *setup.asked.lock().unwrap(),
-        [(Action::Install, Some(Component::Collector))]
-    );
+    click(&mut ui, window, "product-install");
+    assert_eq!(*setup.asked.lock().unwrap(), [(Action::Install, None)]);
     // The page asks again at once, and shows the service the install started.
     let service = ui.cx.update(|cx| {
         view.read(cx)
@@ -71,20 +72,57 @@ fn nothing_installed_offers_to_install_each_part() {
 }
 
 #[test]
-fn an_older_install_offers_this_copy_s_version() {
+fn an_older_install_offers_this_copy_s_version_for_both() {
     let mut ui = Ui::new();
     let setup = Fixture::new(fixture::outdated());
     let (window, _) = open(&mut ui, setup.clone());
     ui.assert_snapshot(window, "settings_outdated");
 
-    click(&mut ui, window, "viewer-install");
     click(&mut ui, window, "collector-start");
+    click(&mut ui, window, "product-install");
     assert_eq!(
         *setup.asked.lock().unwrap(),
         [
-            (Action::Install, Some(Component::Viewer)),
             (Action::Start, Some(Component::Collector)),
+            (Action::Install, None),
         ]
+    );
+}
+
+#[test]
+fn each_installed_part_can_be_repaired_by_itself() {
+    let mut ui = Ui::new();
+    let setup = Fixture::new(fixture::running());
+    let (window, _) = open(&mut ui, setup.clone());
+    click(&mut ui, window, "collector-install");
+    click(&mut ui, window, "viewer-install");
+    assert_eq!(
+        *setup.asked.lock().unwrap(),
+        [
+            (Action::Install, Some(Component::Collector)),
+            (Action::Install, Some(Component::Viewer)),
+        ]
+    );
+}
+
+#[test]
+fn half_an_install_offers_to_finish_or_remove_it() {
+    let mut ui = Ui::new();
+    let setup = Fixture::new(fixture::Components {
+        viewer: None,
+        ..fixture::outdated()
+    });
+    let (window, _) = open(&mut ui, setup.clone());
+    ui.assert_snapshot(window, "settings_partly");
+    assert!(ui.window(window, |window, _| {
+        window.try_find("viewer-install").is_none()
+    }));
+
+    click(&mut ui, window, "product-install");
+    click(&mut ui, window, "product-uninstall");
+    assert_eq!(
+        *setup.asked.lock().unwrap(),
+        [(Action::Install, None), (Action::Uninstall, None)]
     );
 }
 
@@ -113,9 +151,22 @@ fn a_copy_with_no_collector_beside_it_can_t_install() {
     });
     let (window, _) = open(&mut ui, setup);
     assert!(ui.window(window, |window, _| {
-        window.try_find("collector-install").is_none()
+        window.try_find("product-install").is_none()
+    }));
+}
+
+#[test]
+fn an_installed_copy_with_no_collector_beside_it_can_t_repair() {
+    let mut ui = Ui::new();
+    let setup = Fixture::new(fixture::Components {
+        has_source: false,
+        ..fixture::running()
+    });
+    let (window, _) = open(&mut ui, setup);
+    assert!(ui.window(window, |window, _| {
+        window.try_find("collector-stop").is_some()
     }));
     assert!(ui.window(window, |window, _| {
-        window.try_find("viewer-install").is_none()
+        window.try_find("collector-install").is_none()
     }));
 }

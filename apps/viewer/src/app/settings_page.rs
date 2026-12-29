@@ -1,5 +1,6 @@
-//! The Settings page: each part of the warden, whether it is installed and where,
-//! whether the service is running, and the buttons that change that.
+//! The Settings page: whether Infernal Warden is installed and where, with one button
+//! that installs, replaces or removes both of its programs; then each program by itself,
+//! with whether the service is running and a button that repairs it.
 
 #[cfg(test)]
 mod tests;
@@ -54,8 +55,8 @@ impl Viewer {
                     .child(if busy {
                         "Waiting for Windows to make the change…"
                     } else {
-                        "Installing, removing, starting and stopping need administrator \
-                         rights, which Windows asks for each time."
+                        "Installing, repairing, removing, starting and stopping need \
+                         administrator rights, which Windows asks for each time."
                     }),
             );
         let problem = self.change_problem.clone().map(|why| {
@@ -80,8 +81,9 @@ impl Viewer {
                     .max_w(px(COLUMN_WIDTH + 64.))
                     .child(heading)
                     .children(problem)
-                    .child(self.collector_card(components, busy, cx))
-                    .child(self.viewer_card(components, busy, cx))
+                    .child(self.product_card(components, busy, cx))
+                    .children(self.collector_card(components, busy, cx))
+                    .children(self.viewer_card(components, busy, cx))
                     .child(history_card(components))
                     .children(self.places_card(cx))
                     .children(self.blocked_card(cx)),
@@ -89,26 +91,79 @@ impl Viewer {
             .into_any_element()
     }
 
-    fn collector_card(
+    /// Both programs as one: whether they are installed, and the button that installs,
+    /// finishes, replaces or removes them together.
+    fn product_card(
         &self,
         components: &Components,
         busy: bool,
         cx: &mut Context<Self>,
     ) -> ComponentCard {
-        let component = Component::Collector;
         let mut card = ComponentCard::new(
-            IconName::Radar,
-            "Collector",
-            "The service that records which programs use the network, from the moment \
-             Windows starts.",
+            IconName::Activity,
+            infernal_install::NAME,
+            "The collector and the viewer, installed together for everyone who uses this \
+             computer.",
         )
         .busy(busy);
-        let Some(installed) = &components.collector else {
-            card = card
-                .status(theme::IDLE, "Not installed")
-                .detail("Installs to", components.folder.display().to_string());
-            return self.offer_install(card, components, component, cx);
+        let folder = components.folder.display().to_string();
+        let copy = components.exe.display().to_string();
+        let missing = match (&components.collector, &components.viewer) {
+            (None, None) => {
+                card = card
+                    .status(theme::IDLE, "Not installed")
+                    .detail("Installs to", folder)
+                    .detail("This copy", copy)
+                    .detail("Version", components.version.clone());
+                return self.offer_install(card, components, "Install", cx);
+            }
+            (Some(_), Some(_)) => None,
+            (None, Some(_)) => Some("The collector, so nothing records"),
+            (Some(_), None) => Some("The viewer"),
         };
+        let update = Component::ALL
+            .into_iter()
+            .any(|component| components.offers_update(component));
+        card = match missing {
+            Some(_) => card.status(theme::WARNING, "Partly installed"),
+            None if update => card.status(theme::WARNING, "Another version"),
+            None => card.status(theme::SUCCESS, "Installed"),
+        };
+        card = card
+            .detail("Installed at", folder)
+            .detail("Version", versions(components));
+        if let Some(missing) = missing {
+            card = card.detail("Missing", missing);
+        }
+        if components.installed_copy {
+            card = card.note("Uninstalling closes this window.");
+        } else {
+            card = card.detail("This copy", copy);
+        }
+        if missing.is_some() {
+            card = self.offer_install(card, components, "Finish installing", cx);
+        } else if update {
+            let label = format!("Replace with {}", components.version);
+            card = self.offer_install(card, components, label, cx);
+        }
+        card.action(
+            "product-uninstall",
+            "Uninstall",
+            false,
+            cx.listener(|this, _, _, cx| this.change(Action::Uninstall, None, cx)),
+        )
+    }
+
+    /// The collector once it is installed: how its service is doing, and the buttons
+    /// that start, stop and repair it.
+    fn collector_card(
+        &self,
+        components: &Components,
+        busy: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<ComponentCard> {
+        let component = Component::Collector;
+        let installed = components.collector.as_ref()?;
         let (light, state) = match components.service {
             ServiceState::Running => (theme::SUCCESS, "Running"),
             ServiceState::Stopped => (theme::WARNING, "Stopped"),
@@ -117,75 +172,42 @@ impl Viewer {
             ServiceState::Missing => (theme::WARNING, "Service missing"),
             ServiceState::Unknown => (theme::IDLE, "Unknown"),
         };
-        card = card
-            .status(light, state)
-            .detail("Installed at", installed.path.display().to_string())
-            .detail("Version", version(components, component));
-        let update = components.offers_update(component);
-        if update {
-            card = self.action(
-                card,
-                component,
-                Action::Install,
-                update_label(components),
-                true,
-                cx,
-            );
-        }
+        let mut card = ComponentCard::new(
+            IconName::Radar,
+            "Collector",
+            "The service that records which programs use the network, from the moment \
+             Windows starts.",
+        )
+        .busy(busy)
+        .status(light, state)
+        .detail("Program", installed.path.display().to_string());
         card = match components.service {
             ServiceState::Running => self.action(card, component, Action::Stop, "Stop", false, cx),
-            ServiceState::Stopped => {
-                self.action(card, component, Action::Start, "Start", !update, cx)
-            }
-            // Installing again registers the service the program lost.
-            ServiceState::Missing if components.has_source => {
-                self.action(card, component, Action::Install, "Repair", !update, cx)
-            }
+            ServiceState::Stopped => self.action(card, component, Action::Start, "Start", true, cx),
             _ => card,
         };
-        self.action(card, component, Action::Uninstall, "Uninstall", false, cx)
+        // Installing again puts the program back, registers the service and starts it.
+        let lost = components.service == ServiceState::Missing;
+        Some(self.offer_repair(card, components, component, lost, cx))
     }
 
+    /// The viewer once it is installed, and the button that repairs it.
     fn viewer_card(
         &self,
         components: &Components,
         busy: bool,
         cx: &mut Context<Self>,
-    ) -> ComponentCard {
-        let component = Component::Viewer;
-        let mut card = ComponentCard::new(
+    ) -> Option<ComponentCard> {
+        let installed = components.viewer.as_ref()?;
+        let card = ComponentCard::new(
             IconName::AppWindow,
             "Viewer",
             "This window, in the Start Menu for everyone who uses this computer.",
         )
-        .busy(busy);
-        let Some(installed) = &components.viewer else {
-            card = card
-                .status(theme::IDLE, "Not installed")
-                .detail("Installs to", components.folder.display().to_string())
-                .detail("This copy", components.exe.display().to_string());
-            return self.offer_install(card, components, component, cx);
-        };
-        card = card
-            .status(theme::SUCCESS, "Installed")
-            .detail("Installed at", installed.path.display().to_string())
-            .detail("Version", version(components, component));
-        if components.installed_copy {
-            card = card.note("Uninstalling closes this window.");
-        } else {
-            card = card.detail("This copy", components.exe.display().to_string());
-        }
-        if components.offers_update(component) {
-            card = self.action(
-                card,
-                component,
-                Action::Install,
-                update_label(components),
-                true,
-                cx,
-            );
-        }
-        self.action(card, component, Action::Uninstall, "Uninstall", false, cx)
+        .busy(busy)
+        .status(theme::SUCCESS, "Installed")
+        .detail("Program", installed.path.display().to_string());
+        Some(self.offer_repair(card, components, Component::Viewer, false, cx))
     }
 
     /// The databases that say where destinations are, and the button that fetches them.
@@ -263,21 +285,43 @@ impl Viewer {
         Some(card)
     }
 
-    /// The Install button, or why there is none.
+    /// The button that installs both programs from this copy, or why there is none.
     fn offer_install(
         &self,
         card: ComponentCard,
         components: &Components,
-        component: Component,
+        label: impl Into<gpui_kit::SharedString>,
         cx: &mut Context<Self>,
     ) -> ComponentCard {
         if components.has_source {
-            self.action(card, component, Action::Install, "Install", true, cx)
+            card.action(
+                "product-install",
+                label,
+                true,
+                cx.listener(|this, _, _, cx| this.change(Action::Install, None, cx)),
+            )
         } else {
             card.note(
                 "The collector's program isn't beside this copy of the viewer, and it does \
                  the installing.",
             )
+        }
+    }
+
+    /// The button that installs `component` again from this copy, when there is a copy
+    /// to install from.
+    fn offer_repair(
+        &self,
+        card: ComponentCard,
+        components: &Components,
+        component: Component,
+        primary: bool,
+        cx: &mut Context<Self>,
+    ) -> ComponentCard {
+        if components.has_source {
+            self.action(card, component, Action::Install, "Repair", primary, cx)
+        } else {
+            card
         }
     }
 
@@ -299,21 +343,26 @@ impl Viewer {
     }
 }
 
-/// The installed version, and this copy's when it is another.
-fn version(components: &Components, component: Component) -> String {
-    let installed = components
-        .installed(component)
-        .map(|installed| installed.version.clone())
-        .unwrap_or_default();
+/// The installed version, each program's when they differ, and this copy's when it is
+/// another.
+fn versions(components: &Components) -> String {
+    let of = |component| {
+        components
+            .installed(component)
+            .map(|installed| installed.version.as_str())
+    };
+    let installed = match (of(Component::Collector), of(Component::Viewer)) {
+        (Some(collector), Some(viewer)) if collector != viewer => {
+            format!("collector {collector}, viewer {viewer}")
+        }
+        (Some(version), _) | (None, Some(version)) => version.to_owned(),
+        (None, None) => String::new(),
+    };
     if components.installed_copy || installed == components.version {
         installed
     } else {
         format!("{installed}; this copy is {}", components.version)
     }
-}
-
-fn update_label(components: &Components) -> String {
-    format!("Replace with {}", components.version)
 }
 
 fn history_card(components: &Components) -> ComponentCard {

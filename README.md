@@ -69,9 +69,11 @@ That makes two programs in `target\release`:
 
 ## Installing
 
-Run `warden.exe` with the collector beside it and open **Settings**. Each part
-is listed with whether it is installed, where, at which version and whether it is running,
-with buttons to install, replace, start, stop and uninstall it.
+Run `warden.exe` with the collector beside it, open **Settings** and press **Install**.
+Both programs install together, and the same card later replaces them with another
+version or uninstalls them. Under it, each program has a card of its own that says how it
+is doing, with **Repair** to install that one again, and for the collector **Start** and
+**Stop**.
 
 - The **collector** installs as a Windows service that records from boot, whoever is
   signed in.

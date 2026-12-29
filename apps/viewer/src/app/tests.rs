@@ -360,7 +360,7 @@ fn open_blocking(
 ) -> (AnyWindowHandle, Entity<Viewer>) {
     let history = Fixture::of(fixture::day());
     // Tall enough for Settings to show the blocked programs under everything else.
-    let opened = ui.open_view(1180., 1000., move |window, cx| {
+    let opened = ui.open_view(1180., 1300., move |window, cx| {
         cx.new(|cx| {
             Viewer::new(
                 history,
@@ -449,7 +449,7 @@ fn settings_fetches_the_databases_of_places() {
     let mut ui = Ui::new();
     let history = Fixture::of(fixture::day());
     let places = crate::places::fixture::Fixture::new(false);
-    let (window, view) = ui.open_view(1180., 1000., move |window, cx| {
+    let (window, view) = ui.open_view(1180., 1300., move |window, cx| {
         cx.new(|cx| {
             Viewer::new(
                 history,
@@ -479,7 +479,7 @@ fn a_fetch_that_fails_says_why() {
     let history = Fixture::of(fixture::day());
     let places = crate::places::fixture::Fixture::new(false);
     places.fail("The databases couldn't be fetched: the server can't be reached");
-    let (window, view) = ui.open_view(1180., 1000., move |window, cx| {
+    let (window, view) = ui.open_view(1180., 1300., move |window, cx| {
         cx.new(|cx| {
             Viewer::new(
                 history,

@@ -18,7 +18,8 @@ The first version, not yet released.
 - Who made each program, whether it is signed, and which services a service host runs.
 - The country and network of each destination, from databases kept on the computer.
 - Blocking a program through Windows Firewall.
-- Installing, replacing, starting, stopping and uninstalling from Settings.
+- Installing, replacing and uninstalling both programs together from Settings, and
+  starting, stopping and repairing each by itself.
 - An icon in the notification area that the app stays behind when its window is closed.
 - A notice when the databases of places are old or another version is installed.
 - A version on the live feed, and a notice when the collector and the app differ in it.

@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use crate::{Component, Hive, Layout, NAME, PUBLISHER, is_same_file, versions};
 
 /// The link Settings > Apps shows for the app.
-const ABOUT_URL: &str = "https://git.unkn.in/infernal-systems/infernal-warden";
+const ABOUT_URL: &str = "https://github.com/Drummss/infernal-warden";
 
 /// Puts `component`'s program `from` in the install folder as `version`, replacing any
 /// copy there, with the viewer's shortcut, and lists the install in Settings > Apps.

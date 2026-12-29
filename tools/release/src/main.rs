@@ -76,6 +76,9 @@ enum Command {
         /// The manifest to sign.
         #[arg(default_value = "target/dist/manifest.json")]
         manifest: PathBuf,
+        /// Sign with the spare key, for when the usual one is lost.
+        #[arg(long)]
+        spare: bool,
     },
     /// Checks a manifest's signature, and any of the release's files beside it.
     Verify {
@@ -96,11 +99,11 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::Sign { manifest } => {
+        Command::Sign { manifest, spare } => {
             let read = Manifest::parse(&read(&manifest)?)?;
             println!("Signing version {}, which lists:", read.version);
             list(&read);
-            let written = sign(&manifest, &keygen())?;
+            let written = sign(&manifest, &keygen(), KEYS[usize::from(spare)])?;
             println!("Signed. The signature is {}", written.display());
             Ok(())
         }
@@ -145,7 +148,7 @@ fn keygen() -> PathBuf {
 /// agent that holds its private half, and returns where the signature was written. The
 /// signature is checked before this returns, so one that programs would refuse is never
 /// left to publish.
-fn sign(manifest: &Path, keygen: &Path) -> Result<PathBuf> {
+fn sign(manifest: &Path, keygen: &Path, public: &str) -> Result<PathBuf> {
     let written = beside(manifest, SIGNATURE);
     // `ssh-keygen` names its output after its input, and asks before replacing one.
     let made = PathBuf::from(format!("{}.sig", manifest.display()));
@@ -157,7 +160,7 @@ fn sign(manifest: &Path, keygen: &Path) -> Result<PathBuf> {
     // Given a public key, `ssh-keygen` asks the agent for the private half.
     let folder = tempfile::tempdir()?;
     let key = folder.path().join("release.pub");
-    fs::write(&key, format!("{}\n", KEYS[0]))?;
+    fs::write(&key, format!("{public}\n"))?;
     let status = std::process::Command::new(keygen)
         .args(["-Y", "sign", "-n", NAMESPACE, "-f"])
         .arg(&key)

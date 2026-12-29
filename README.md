@@ -101,7 +101,9 @@ cmd /c "ssh-keygen -Y check-novalidate -n infernal-warden-release -s manifest.js
 ```
 
 It should answer with a good signature by the key
-`SHA256:ee3vtlHVOtAshYB/kpizK14jvAS2+JwiX5kUJvuMJYk`, whose public half is in
+`SHA256:ee3vtlHVOtAshYB/kpizK14jvAS2+JwiX5kUJvuMJYk`, or by the spare kept in case that
+one is lost, `SHA256:G93lIH5TDccFptu0q5KrLtXG/UZcJ1q2Qlgn2ahrApw`. Their public halves
+are in
 [signature.rs](crates/infernal-update/src/signature.rs).
 
 The programs themselves aren't signed with a certificate, so Windows may warn the first
@@ -217,8 +219,6 @@ over a one-way named pipe.
 - The history and the live feed can be read by anyone signed in to the computer.
 - The app's **Stop recording** stops a recording the app started. One started from a
   terminal with `record` is stopped there, with Ctrl+C.
-- Only one key signs releases. If it were lost, later versions would have to be
-  installed by hand.
 
 ## Contributing
 

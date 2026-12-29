@@ -108,7 +108,9 @@ That writes the zip and `manifest.json` in `target\dist`.
 
 A draft becomes a release once its manifest is signed with the project's key, whose
 private half stays in the maintainer's SSH agent and whose public half is in
-`crates/infernal-update/src/signature.rs`.
+`crates/infernal-update/src/signature.rs`. A second key there is a spare. If the first
+is ever lost, `sign --spare` signs with it, and that release should carry a new key in
+place of the lost one.
 
 1. Check the draft was built from the tag: `gh attestation verify` on its zip.
 2. Download the draft's `manifest.json` and zip into one folder.

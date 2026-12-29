@@ -20,8 +20,13 @@ pub const NAMESPACE: &str = "infernal-warden-release";
 /// The keys that may sign a release, as OpenSSH writes public keys. A release signed by
 /// any one of them is accepted, so a key can be added here some versions before it
 /// takes over from another.
-pub const KEYS: &[&str] =
-    &["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKUAlR0Qaqwc9X97/X1aB/SW1GoiJikRsNUDC/rVBo8c"];
+///
+/// The first is the one releases are signed with. The second is a spare, for the day
+/// the first is lost: a release it signs can name the key that comes next.
+pub const KEYS: &[&str] = &[
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKUAlR0Qaqwc9X97/X1aB/SW1GoiJikRsNUDC/rVBo8c",
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINk4Ad38rnGjDTF2fi9gcfwiajUM9jQSB7PqXN4UfRx+",
+];
 
 /// Fails unless `signature` is one of the project's keys' over exactly `manifest`.
 pub fn verify(manifest: &[u8], signature: &[u8]) -> Result<()> {
@@ -81,9 +86,12 @@ mod tests {
     #[test]
     fn the_built_in_keys_are_keys() {
         assert!(!KEYS.is_empty());
-        for key in KEYS {
-            PublicKey::from_openssh(key).unwrap();
-        }
+        let keys: Vec<_> = KEYS
+            .iter()
+            .map(|key| PublicKey::from_openssh(key).unwrap())
+            .collect();
+        // A spare that is the same key as the first would be no spare.
+        assert_ne!(keys[0].key_data(), keys[1].key_data());
     }
 
     #[test]

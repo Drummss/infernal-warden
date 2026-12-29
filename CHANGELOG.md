@@ -27,3 +27,9 @@ The first version, not yet released.
 - Signed releases: the manifest is signed with a key kept off GitHub, and the programs
   carry its public half to check with.
 - A version on the live feed, and a notice when the collector and the app differ in it.
+- Updates: Settings checks GitHub for a later release when asked, or automatically if
+  turned on, and installs one after checking its signature, version and hashes.
+- A welcome on the first run, which offers to install, to record without installing or
+  to look around first.
+- Recording without installing, started and stopped from the app.
+- Starting at sign-in, behind the icon in the notification area, for an installed copy.

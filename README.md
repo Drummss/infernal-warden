@@ -45,10 +45,13 @@ A tool for seeing what phones home should not phone home.
 
 - The history is a SQLite file on your computer and is never sent anywhere.
 - There is no telemetry, no account and no crash reporting.
-- Infernal Warden uses the network itself in exactly one case: when you press **Download**
-  in Settings to fetch the databases of places, which is two files from
-  `download.db-ip.com`. Looking a destination up afterwards reads those files and tells
-  nobody.
+- Infernal Warden uses the network itself in two cases, both only when you ask:
+  - **Download** in Settings fetches the databases of places, which is two files from
+    `download.db-ip.com`. Looking a destination up afterwards reads those files and
+    tells nobody.
+  - **Check for updates** in Settings asks GitHub for the latest release, which tells
+    GitHub this computer's address and nothing else. Checking automatically is off
+    until you turn it on.
 - It records destinations, ports and sizes. It cannot see what was sent.
 
 ## Getting it
@@ -99,11 +102,12 @@ time one runs.
 
 ## Installing
 
-Run `warden.exe` with the collector beside it, open **Settings** and press **Install**.
-Both programs install together, and the same card later replaces them with another
-version or uninstalls them. Under it, each program has a card of its own that says how it
-is doing, with **Repair** to install that one again, and for the collector **Start** and
-**Stop**.
+Run `warden.exe` with the collector beside it. The first time, with nothing installed,
+it opens on a welcome that offers to install, to record without installing, or to look
+around first. Settings does the same later: its **Install** button installs both programs
+together, and the same card replaces them with another version or uninstalls them. Under
+it, each program has a card of its own that says how it is doing, with **Repair** to
+install that one again, and for the collector **Start** and **Stop**.
 
 - The **collector** installs as a Windows service that records from boot, whoever is
   signed in.
@@ -113,11 +117,37 @@ Both go in `%ProgramFiles%\Infernal Warden`, and the install is listed in Window
 Settings > Apps. Windows asks for administrator rights for each change. Uninstalling
 leaves your history and any firewall rules where they are.
 
-To try it without installing anything, record from an elevated terminal instead:
+### Without installing
 
-```powershell
-.\warden-collector.exe record
-```
+**Start recording**, on the welcome and in Settings, runs the collector beside the app
+without installing anything. Windows asks for administrator rights each time, and the
+recording ends when you stop it or quit the app. Nothing is added to the computer but
+the history.
+
+Installing is the safer way to run it. An installed collector runs from a folder only
+administrators can change. A collector run from your Downloads folder is a file any
+program of yours could replace before you next approve it.
+
+### Starting at sign-in
+
+Once installed, the viewer's card in Settings has **Start at sign-in**. It adds the app
+to the programs Windows starts for you, and the app then waits behind its icon in the
+notification area without opening a window. A copy that isn't installed doesn't offer
+this.
+
+## Updating
+
+Settings has an **Updates** card. **Check for updates** asks GitHub whether a later
+release exists, and **Check automatically** does that when the app starts and once a day
+after. Nothing is ever installed without you pressing **Update**.
+
+An update is checked before anything is replaced: the release's manifest must carry the
+project's signature, be a later version than yours, and match the downloaded files by
+size and SHA-256. An installed copy is updated by the collector, behind one Windows
+prompt: it checks the release again itself, stops the service, swaps both programs,
+starts the service and puts the old programs back if anything fails. A copy that isn't
+installed swaps the programs in its own folder. Either way the app then restarts, and
+your history is left alone.
 
 ## Using it
 
@@ -178,8 +208,10 @@ over a one-way named pipe.
   the DNS lookup.
 - Blocking is per program, not per destination.
 - The history and the live feed can be read by anyone signed in to the computer.
-- Updating means building a newer copy and pressing Replace in Settings. An updater is
-  planned.
+- The app's **Stop recording** stops a recording the app started. One started from a
+  terminal with `record` is stopped there, with Ctrl+C.
+- Only one key signs releases. If it were lost, later versions would have to be
+  installed by hand.
 
 ## Contributing
 

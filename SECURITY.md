@@ -27,4 +27,13 @@ These are the properties a report is most likely to be about:
   viewer needs no special rights, and it means the history is not private between people
   who share a computer.
 - **Nothing is sent anywhere.** The only network use is the download of the databases of
-  places, when asked.
+  places and the check for a later release, each when asked. Checking for releases
+  automatically is off until turned on.
+- **An update is the project's or it isn't installed.** A release's manifest is signed
+  with a key kept off GitHub, whose public half is built into both programs. The
+  elevated collector checks the signature, the version and every file's hash itself, in
+  a folder only administrators can write to, and refuses a release that is not later
+  than the one installed.
+- **A copy that isn't installed is only as safe as its folder.** Recording without
+  installing runs the collector elevated from wherever it was unpacked, which other
+  programs of the same user may be able to change. Installing is the safer way.

@@ -20,7 +20,7 @@ the viewer shows. They meet at a SQLite database, and for the live view at a nam
 | `crates/infernal-store` | The history: a SQLite database of what each program exchanged with each remote end |
 | `crates/infernal-places` | Tells which country and network an address is in, from databases on this computer |
 | `crates/infernal-install` | Installs the programs, controls the service, manages firewall rules, and reports what is installed |
-| `crates/infernal-update` | A release's manifest, whether the project signed it, and whether files on this computer are that release |
+| `crates/infernal-update` | A release's manifest, whether the project signed it, fetching one, and swapping the programs in a folder for it |
 | `apps/collector` | `warden-collector`: records as a service or from a terminal, and is the command line |
 | `apps/viewer` | `warden`: the window |
 | `tools/release` | Packs a release's download and manifest, and signs and checks a manifest. Never shipped |
@@ -71,20 +71,48 @@ The window is built with GPUI through `gpui-kit`.
 - `src/components/` holds the pieces pages are drawn from. They keep no state.
 - Everything the window gets from the outside world comes through a small trait with two
   implementations: the real one, and a fixture for tests. That covers the history, the
-  install, the live feed, notifications, program identity, the firewall and the databases
-  of places.
+  install, the live feed, notifications, program identity, the firewall, the databases
+  of places, recording without installing, updates and starting at sign-in.
 
 Slow work, such as reading the database or checking a signature, runs off the window's
 thread.
 
 The app keeps to one running copy. Closing the window leaves it behind an icon in the
 notification area, where a watch that belongs to the app, not the window, goes on looking
-for programs that are new to the network.
+for programs that are new to the network. Started with `--hidden`, as Windows starts it
+at sign-in, it opens no window until asked.
+
+What the app remembers, such as whether to look for updates, is a small text file in
+`%LocalAppData%\Infernal Warden`.
+
+`src/app/upkeep.rs` is the app looking after itself: the welcome a first run gets,
+recording without installing, updates and starting at sign-in.
+
+## Updating
+
+The programs hold no network code. The viewer fetches a release the way it fetches the
+databases of places, by running Windows' own PowerShell: first `manifest.json` and its
+signature, then, if the signed manifest names a later version, the zip.
+
+An installed copy hands the downloaded folder to `warden-collector update`, which runs
+elevated and trusts nothing the viewer did. It copies the files into `.update` under the
+install folder, where only administrators can write, and there checks the signature, the
+version and every hash again before it stops the service. The programs are swapped by
+renaming the old ones aside, so a failure at any step renames them back and starts the
+service again. A release that is not later than the one installed is refused, so an old
+signed release can't be used to go backwards.
+
+A copy that isn't installed does the same swap in its own folder, without elevation.
+
+Recording without installing runs `warden-collector record` elevated, and tells it to stop by
+writing a file it watches for, since a program without those rights can't signal one
+that has them.
 
 ## Installing and rights
 
-Only three things need administrator rights: installing or removing the programs,
-starting or stopping the service, and changing firewall rules. The viewer never runs
+Only these need administrator rights: installing, updating or removing the programs,
+starting or stopping the service, recording without the service, and changing firewall
+rules. The viewer never runs
 elevated. For each of those it runs the collector's command line, which asks Windows to
 run a copy of itself as administrator, so every change is one visible prompt.
 

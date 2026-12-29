@@ -126,6 +126,6 @@ hashes it prints before approving the key's use.
 
 ## Things that need a person
 
-Installing, the service, firewall rules and the notification-area icon can't be covered
-by the automated tests. If a change touches them, say in the pull request what you tried
+Installing, updating, the service, recording without installing, starting at sign-in,
+firewall rules and the notification-area icon can't be covered by the automated tests. If a change touches them, say in the pull request what you tried
 by hand.

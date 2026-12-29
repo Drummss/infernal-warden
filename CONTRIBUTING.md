@@ -100,6 +100,26 @@ cargo run --release -p infernal-release -- package
 
 That writes the zip and `manifest.json` in `target\dist`.
 
+### Publishing, for the maintainer
+
+A draft becomes a release once its manifest is signed with the project's key, whose
+private half stays in the maintainer's SSH agent and whose public half is in
+`crates/infernal-update/src/signature.rs`.
+
+1. Check the draft was built from the tag: `gh attestation verify` on its zip.
+2. Download the draft's `manifest.json` and zip into one folder.
+3. Sign, which asks the SSH agent for the key, then check what was signed:
+
+   ```powershell
+   cargo run -p infernal-release -- sign path\to\manifest.json
+   cargo run -p infernal-release -- verify path\to\manifest.json
+   ```
+
+4. Add `manifest.json.sig` to the draft and publish it.
+
+Signing is the one step that says a release is the project's, so read the version and
+hashes it prints before approving the key's use.
+
 ## Things that need a person
 
 Installing, the service, firewall rules and the notification-area icon can't be covered

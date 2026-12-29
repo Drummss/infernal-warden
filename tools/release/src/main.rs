@@ -1,10 +1,19 @@
-//! Packs a release of Infernal Warden from programs already built: the zip people
-//! download, and the manifest that lists what is in it. It is run by the release build
-//! and never shipped.
+//! Makes a release of Infernal Warden, and is never shipped in one.
+//!
+//! The release build packs programs already built into the zip people download and the
+//! manifest that lists what is in it:
 //!
 //! ```text
 //! cargo build --release --locked
 //! cargo run --release -p infernal-release -- package
+//! ```
+//!
+//! The maintainer then signs that manifest with the project's key, which an SSH agent
+//! holds, and anyone can check the result:
+//!
+//! ```text
+//! cargo run -p infernal-release -- sign manifest.json
+//! cargo run -p infernal-release -- verify manifest.json
 //! ```
 
 use std::{
@@ -13,10 +22,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use infernal_install::Component;
-use infernal_update::{File, MANIFEST, Manifest, Part};
+use infernal_update::{
+    File, MANIFEST, Manifest, Part,
+    signature::{self, KEYS, NAMESPACE, SIGNATURE},
+};
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 /// The files a download carries beside the programs.
@@ -59,6 +71,19 @@ enum Command {
         #[arg(long, default_value = "target/dist")]
         out: PathBuf,
     },
+    /// Signs a manifest with the project's key, which an SSH agent must hold, and
+    /// writes the signature beside it.
+    Sign {
+        /// The manifest to sign.
+        #[arg(default_value = "target/dist/manifest.json")]
+        manifest: PathBuf,
+    },
+    /// Checks a manifest's signature, and any of the release's files beside it.
+    Verify {
+        /// The manifest, with its signature beside it.
+        #[arg(default_value = "target/dist/manifest.json")]
+        manifest: PathBuf,
+    },
 }
 
 fn main() -> Result<()> {
@@ -72,7 +97,105 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Command::Sign { manifest } => {
+            let read = Manifest::parse(&read(&manifest)?)?;
+            println!("Signing version {}, which lists:", read.version);
+            list(&read);
+            let written = sign(&manifest, &keygen())?;
+            println!("Signed. The signature is {}", written.display());
+            Ok(())
+        }
+        Command::Verify { manifest } => {
+            let read = verify(&manifest)?;
+            println!(
+                "Version {} is signed by a key this version trusts, and lists:",
+                read.version
+            );
+            list(&read);
+            Ok(())
+        }
     }
+}
+
+fn list(manifest: &Manifest) {
+    println!("  {}  {}", manifest.archive.sha256, manifest.archive.file);
+    for part in &manifest.components {
+        println!("  {}  {}", part.file.sha256, part.file.file);
+    }
+}
+
+fn read(path: &Path) -> Result<Vec<u8>> {
+    fs::read(path).with_context(|| format!("Cannot read {}", path.display()))
+}
+
+/// Where a file named `name` goes beside `manifest`.
+fn beside(manifest: &Path, name: &str) -> PathBuf {
+    manifest.with_file_name(name)
+}
+
+/// The `ssh-keygen` to sign with. Windows' own talks to the agent 1Password and others
+/// serve there, which the one that comes with Git doesn't.
+fn keygen() -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(|root| PathBuf::from(root).join(r"System32\OpenSSH\ssh-keygen.exe"))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("ssh-keygen"))
+}
+
+/// Has `keygen` sign `manifest` with the first of the project's keys, through the SSH
+/// agent that holds its private half, and returns where the signature was written. The
+/// signature is checked before this returns, so one that programs would refuse is never
+/// left to publish.
+fn sign(manifest: &Path, keygen: &Path) -> Result<PathBuf> {
+    let written = beside(manifest, SIGNATURE);
+    // `ssh-keygen` names its output after its input, and asks before replacing one.
+    let made = PathBuf::from(format!("{}.sig", manifest.display()));
+    for old in [&written, &made] {
+        if old.exists() {
+            fs::remove_file(old).with_context(|| format!("Cannot replace {}", old.display()))?;
+        }
+    }
+    // Given a public key, `ssh-keygen` asks the agent for the private half.
+    let folder = tempfile::tempdir()?;
+    let key = folder.path().join("release.pub");
+    fs::write(&key, format!("{}\n", KEYS[0]))?;
+    let status = std::process::Command::new(keygen)
+        .args(["-Y", "sign", "-n", NAMESPACE, "-f"])
+        .arg(&key)
+        .arg(manifest)
+        .status()
+        .with_context(|| format!("Cannot run {}", keygen.display()))?;
+    ensure!(
+        status.success(),
+        "The manifest wasn't signed. The SSH agent must hold the release key and allow \
+         its use"
+    );
+    if made != written {
+        fs::rename(&made, &written)?;
+    }
+    signature::verify(&read(manifest)?, &read(&written)?)
+        .context("The signature just made isn't one programs would accept")?;
+    Ok(written)
+}
+
+/// The manifest at `manifest`, once the signature beside it is found good, and once
+/// whichever of the files it lists are beside it are found to be those files.
+fn verify(manifest: &Path) -> Result<Manifest> {
+    let signature = beside(manifest, SIGNATURE);
+    let verified = Manifest::verified(&read(manifest)?, &read(&signature)?)?;
+    let files = verified.components.iter().map(|part| &part.file);
+    let mut found = 0;
+    for file in files.chain([&verified.archive]) {
+        let path = beside(manifest, &file.file);
+        if path.is_file() {
+            file.matches(&path)?;
+            found += 1;
+        }
+    }
+    if found == 0 {
+        bail!("The manifest is signed, and none of the files it lists is beside it to check");
+    }
+    Ok(verified)
 }
 
 /// Writes the release of `version` in `out`, from the programs in `from` and the

@@ -83,8 +83,19 @@ To compare a file with the manifest by hand:
 Get-FileHash infernal-warden-0.1.0-windows-x64.zip -Algorithm SHA256
 ```
 
-The programs aren't signed with a certificate, so Windows may warn the first time one
-runs.
+The manifest is signed by the maintainer with a key that is kept off GitHub, and
+`manifest.json.sig` is that signature. Windows' own OpenSSH checks it:
+
+```powershell
+cmd /c "ssh-keygen -Y check-novalidate -n infernal-warden-release -s manifest.json.sig < manifest.json"
+```
+
+It should answer with a good signature by the key
+`SHA256:ee3vtlHVOtAshYB/kpizK14jvAS2+JwiX5kUJvuMJYk`, whose public half is in
+[signature.rs](crates/infernal-update/src/signature.rs).
+
+The programs themselves aren't signed with a certificate, so Windows may warn the first
+time one runs.
 
 ## Installing
 

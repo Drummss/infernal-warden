@@ -3,7 +3,10 @@
 //!
 //! A release is trusted through its manifest. Whoever publishes signs the manifest's
 //! bytes, and a file is part of the release when it [`matches`](File::matches) what the
-//! manifest says of it, wherever it was downloaded from.
+//! manifest says of it, wherever it was downloaded from. [`Manifest::verified`] reads a
+//! manifest only once its [`signature`] is one of the project's.
+
+pub mod signature;
 
 use std::{
     fs,
@@ -86,6 +89,13 @@ impl Manifest {
             file.check()?;
         }
         Ok(manifest)
+    }
+
+    /// The manifest `json` holds, once `signature` is found to be one of the project's
+    /// keys' over exactly those bytes. Nothing of `json` is read before that.
+    pub fn verified(json: &[u8], signature: &[u8]) -> Result<Self> {
+        signature::verify(json, signature)?;
+        Self::parse(json)
     }
 
     /// The component named `id`.
@@ -281,6 +291,16 @@ mod tests {
         fs::write(&path, "abd")?;
         assert!(listed.matches(&path).is_err());
         assert!(listed.matches(&folder.path().join("missing.exe")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_manifest_is_read_only_once_its_signature_is_found_good() -> Result<()> {
+        // No test holds the project's key, so nothing a test signs is verified.
+        let (key, _) = signature::tests::key(1);
+        let json = manifest().to_json()?;
+        let signed = signature::tests::sign(&key, signature::NAMESPACE, json.as_bytes());
+        assert!(Manifest::verified(json.as_bytes(), &signed).is_err());
         Ok(())
     }
 }

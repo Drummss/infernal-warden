@@ -33,6 +33,8 @@ serde_json = "1"
 # Hashes a release's files, which its manifest lists.
 sha2 = "0.11"
 rusqlite = { version = "0.37", features = ["bundled"] }
+# Checks a release's signature, which is made the way OpenSSH signs files.
+ssh-key = { version = "0.6", default-features = false, features = ["ed25519", "std"] }
 tempfile = "3"
 # Serves the live feed's named pipe from the collector.
 tokio = { version = "1", features = ["net", "rt", "sync", "io-util", "macros"] }

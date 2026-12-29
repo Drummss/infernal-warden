@@ -29,6 +29,8 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 tempfile = "3"
 # Serves the live feed's named pipe from the collector.
 tokio = { version = "1", features = ["net", "rt", "sync", "io-util", "macros"] }
+# The icon in the taskbar's notification area, and its menu.
+tray-icon = { version = "0.29", default-features = false }
 # Runs the collector as a Windows service, and asks Windows about that service.
 windows-service = "0.8"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Services", "Win32_System_Threading"] }

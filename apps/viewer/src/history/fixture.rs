@@ -76,6 +76,14 @@ impl Fixture {
 }
 
 impl History for Fixture {
+    fn contacts(&self, since: SystemTime) -> Result<Vec<Contact>> {
+        let until = SystemTime::now();
+        Ok(self
+            .read(since, until)?
+            .map(|read| read.contacts)
+            .unwrap_or_default())
+    }
+
     fn read(&self, since: SystemTime, until: SystemTime) -> Result<Option<Read>> {
         let back = until.duration_since(since).unwrap_or_default();
         let Some(usage) = (self.answer.lock().unwrap())(back)? else {

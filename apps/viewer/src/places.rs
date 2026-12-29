@@ -80,6 +80,14 @@ pub mod fixture {
             fixture
         }
 
+        /// With databases fetched `days` ago.
+        pub fn aged(days: u64) -> Arc<Self> {
+            let fixture = Self::new(true);
+            fixture.status.lock().unwrap().fetched =
+                Some(SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60));
+            fixture
+        }
+
         /// Makes every fetch fail with `why`.
         pub fn fail(&self, why: &str) {
             *self.failure.lock().unwrap() = Some(why.to_owned());
@@ -96,8 +104,7 @@ pub mod fixture {
                 return Err(anyhow!(why));
             }
             let mut status = self.status.lock().unwrap();
-            // A fixed time, so what is drawn doesn't depend on when the test runs.
-            status.fetched = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000));
+            status.fetched = Some(SystemTime::now());
             status.bytes = 18 * 1024 * 1024;
             Ok(())
         }

@@ -39,6 +39,9 @@ pub trait History: Send + Sync {
     /// The history from `since` to `until`, or `None` while nothing has ever been
     /// recorded.
     fn read(&self, since: SystemTime, until: SystemTime) -> Result<Option<Read>>;
+    /// Only the first contacts since `since`, newest first, which is all that watching
+    /// for new programs needs. None while nothing has ever been recorded.
+    fn contacts(&self, since: SystemTime) -> Result<Vec<Contact>>;
 }
 
 /// The collector's database: the one at `path`, or the shared one.
@@ -64,6 +67,14 @@ impl Local {
     pub fn placing(mut self, folder: PathBuf) -> Self {
         self.places = Some(folder);
         self
+    }
+
+    /// The database's file.
+    fn path(&self) -> Result<PathBuf> {
+        match &self.path {
+            Some(path) => Ok(path.clone()),
+            None => infernal_store::default_path(),
+        }
     }
 
     /// Where each destination the store names since `since` is.
@@ -93,11 +104,16 @@ impl Local {
 }
 
 impl History for Local {
+    fn contacts(&self, since: SystemTime) -> Result<Vec<Contact>> {
+        let path = self.path()?;
+        if !path.exists() {
+            return Ok(Vec::new());
+        }
+        Store::read(&path)?.contacts(since)
+    }
+
     fn read(&self, since: SystemTime, until: SystemTime) -> Result<Option<Read>> {
-        let path = match &self.path {
-            Some(path) => path.clone(),
-            None => infernal_store::default_path()?,
-        };
+        let path = self.path()?;
         // The collector makes the database on its first run.
         if !path.exists() {
             return Ok(None);

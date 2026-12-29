@@ -270,7 +270,7 @@ fn a_period_with_no_first_contacts_says_nothing_is_new() {
 }
 
 #[test]
-fn first_contacts_while_open_are_counted_and_a_new_program_is_announced() {
+fn first_contacts_while_open_are_counted_until_the_new_page_is_looked_at() {
     let mut ui = Ui::new();
     let history = Fixture::of(fixture::day());
     // Already in the history when the window opens, so not news.
@@ -280,22 +280,7 @@ fn first_contacts_while_open_are_counted_and_a_new_program_is_announced() {
         "cdn.example.net",
         false,
     );
-    let alerts = crate::alerts::fixture::Fixture::new();
-    let (window, view) = {
-        let (history, alerts) = (history.clone(), alerts.clone());
-        ui.open_view(1180., 760., move |window, cx| {
-            cx.new(|cx| {
-                Viewer::new(
-                    history,
-                    setup::Fixture::new(setup::running()),
-                    crate::live::fixture::Fixture::new(),
-                    window,
-                    cx,
-                )
-                .alerting(alerts)
-            })
-        })
-    };
+    let (window, view) = open(&mut ui, history.clone());
     assert_eq!(ui.cx.update(|cx| view.read(cx).unseen), 0);
 
     history.contact(Duration::ZERO, FIREFOX, "fonts.example.org", false);
@@ -308,13 +293,6 @@ fn first_contacts_while_open_are_counted_and_a_new_program_is_announced() {
     ui.cx.advance_clock(REFRESH);
     ui.settle(window);
     assert_eq!(ui.cx.update(|cx| view.read(cx).unseen), 2);
-    assert_eq!(
-        *alerts.said.borrow(),
-        [(
-            String::from("updater.exe used the network for the first time"),
-            String::from("It reached updates.example.com."),
-        )]
-    );
     ui.assert_snapshot(window, "viewer_unseen");
 
     // The same contacts read again are not news, and a longer period's older ones aren't.
@@ -326,7 +304,6 @@ fn first_contacts_while_open_are_counted_and_a_new_program_is_announced() {
     );
     click(&mut ui, window, "period-week");
     assert_eq!(ui.cx.update(|cx| view.read(cx).unseen), 2);
-    assert_eq!(alerts.said.borrow().len(), 1);
 
     click(&mut ui, window, "page-new");
     assert_eq!(ui.cx.update(|cx| view.read(cx).unseen), 0);
@@ -519,4 +496,54 @@ fn a_fetch_that_fails_says_why() {
     click(&mut ui, window, "places-fetch");
     assert!(ui.cx.update(|cx| view.read(cx).places_problem.is_some()));
     ui.assert_snapshot(window, "settings_places_failed");
+}
+
+#[test]
+fn old_databases_of_places_are_pointed_out_and_fetched_from_the_strip() {
+    let mut ui = Ui::new();
+    let history = Fixture::of(fixture::day());
+    let places = crate::places::fixture::Fixture::aged(40);
+    let (window, view) = ui.open_view(1180., 760., move |window, cx| {
+        cx.new(|cx| {
+            Viewer::new(
+                history,
+                setup::Fixture::new(setup::running()),
+                crate::live::fixture::Fixture::new(),
+                window,
+                cx,
+            )
+            .placing(Some(places as _), cx)
+        })
+    });
+    ui.settle(window);
+    let advised = |ui: &mut Ui| ui.cx.update(|cx| view.read(cx).advice().is_some());
+    assert!(advised(&mut ui));
+    ui.assert_snapshot(window, "viewer_advice_places");
+
+    click(&mut ui, window, "advice-act");
+    assert!(!advised(&mut ui));
+}
+
+#[test]
+fn another_installed_version_is_pointed_out_until_dismissed() {
+    let mut ui = Ui::new();
+    let (window, view) = open_with(
+        &mut ui,
+        Fixture::of(fixture::day()),
+        setup::Fixture::new(setup::outdated()),
+    );
+    ui.settle(window);
+    let advised = |ui: &mut Ui| ui.cx.update(|cx| view.read(cx).advice().is_some());
+    assert!(advised(&mut ui));
+    ui.assert_snapshot(window, "viewer_advice_programs");
+
+    click(&mut ui, window, "advice-dismiss");
+    assert!(!advised(&mut ui));
+}
+
+#[test]
+fn nothing_is_pointed_out_when_all_is_current() {
+    let mut ui = Ui::new();
+    let (_, view) = open(&mut ui, Fixture::of(fixture::day()));
+    assert!(ui.cx.update(|cx| view.read(cx).advice().is_none()));
 }

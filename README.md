@@ -117,13 +117,24 @@ It needs no special rights either, and looks back over the last hour, 24 hours o
   it.
 - New lists the destinations each program reached for the first time, newest first, and
   marks the programs that had never used the network before. Its tab counts those that
-  arrived since it was last looked at, and while the window is open a program using the
-  network for the first time shows a Windows notification.
+  arrived since it was last looked at, and a program using the network for the first
+  time shows a Windows notification.
 
 The search box narrows either list to the programs and destinations with the text in
 their names. The window reads the history again every five seconds, so what the collector
 records while it is open shows by itself. A path after the command, as in
 `cargo run -p infernal-viewer -- target\check.db`, opens another database.
+
+The viewer puts an icon in the taskbar's notification area and stays behind it when its
+window is closed, so the notifications go on. A click on the icon opens the window again,
+and its menu also quits. Started a second time, as from the Start Menu, it asks the copy
+already running to show its window and leaves; a copy opened on another database runs
+beside it. If the icon can't be shown, closing the window quits as usual.
+
+A strip under the toolbar says when something wants updating: the databases of places
+once they are over 35 days old, with a button that fetches new ones, and the installed
+programs when this copy is another version, with a button to Settings. Either can be
+dismissed until the window is next opened.
 
 The Live page shows what is happening now: the collector serves a feed on a named pipe,
 `\\.\pipe\infernal-supervisor-live`, with what each program exchanged in each second, and

@@ -5,6 +5,7 @@
 //! The history is read again every few seconds, off the window's thread, so what the
 //! collector records while the window is open shows without asking.
 
+mod advice;
 mod destinations_page;
 mod live_page;
 mod new_page;
@@ -38,7 +39,7 @@ use infernal_install::{Component, ServiceState, setup::Action};
 use infernal_net::live::Activity;
 
 use crate::{
-    alerts::Alerts,
+    alerts::Fresh,
     components::{ProgramRow, Segmented, icon, notice},
     firewall::{self, Firewall},
     history::{History, Read},
@@ -54,10 +55,6 @@ const REFRESH: Duration = Duration::from_secs(5);
 
 /// How often what is installed, and how the service is doing, is asked again.
 const SETUP_REFRESH: Duration = Duration::from_secs(3);
-
-/// How long after a first contact the history may take to hold it: the collector writes
-/// each minute as it ends, and files a contact under the minute it began in.
-const CONTACT_DELAY: Duration = Duration::from_secs(3 * 60);
 
 /// How often the live feed is asked what arrived.
 const LIVE_REFRESH: Duration = Duration::from_millis(500);
@@ -199,13 +196,10 @@ pub struct Viewer {
     recent: Vec<Activity>,
     /// Asks the feed what arrived, every [`LIVE_REFRESH`].
     _watch_live: Task<()>,
-    /// The first contacts read so far, each a program and a destination, and when the
-    /// history was last read. Nothing until the first read.
-    known: Option<(HashSet<(String, String)>, SystemTime)>,
+    /// Tells the first contacts that are news from the rest.
+    fresh: Fresh,
     /// How many first contacts arrived since the New page was last looked at.
     unseen: usize,
-    /// Says when a program uses the network for the first time.
-    alerts: Option<Rc<dyn Alerts>>,
     /// Tells who made each program.
     identities: Option<Arc<dyn Identities>>,
     /// Who made the programs asked about so far, by their files. One that couldn't be
@@ -233,6 +227,8 @@ pub struct Viewer {
     places_fetching: bool,
     /// Why the last fetch failed.
     places_problem: Option<String>,
+    /// What wants updating that the person has waved away.
+    dismissed: HashSet<advice::Advice>,
 }
 
 impl Viewer {
@@ -268,9 +264,8 @@ impl Viewer {
             live_connected: false,
             recent: Vec::new(),
             _watch_live: Self::watch_live(cx),
-            known: None,
+            fresh: Fresh::default(),
             unseen: 0,
-            alerts: None,
             identities: None,
             identified: HashMap::new(),
             identifying: None,
@@ -284,6 +279,7 @@ impl Viewer {
             places_task: None,
             places_fetching: false,
             places_problem: None,
+            dismissed: HashSet::new(),
         }
     }
 
@@ -439,57 +435,12 @@ impl Viewer {
         }));
     }
 
-    /// Notifies through `alerts` when a program uses the network for the first time
-    /// while the window is open.
-    pub fn alerting(mut self, alerts: Rc<dyn Alerts>) -> Self {
-        self.alerts = Some(alerts);
-        self
-    }
-
-    /// Takes note of the first contacts in a read: those that happened since the last
-    /// one count as unseen until the New page is looked at, and a program new to the
-    /// network is worth a notification.
+    /// Counts the first contacts in a read that happened since the last one, until the
+    /// New page is looked at.
     fn notice_contacts(&mut self, read: &Read) {
-        let now = SystemTime::now();
-        let key = |contact: &infernal_store::Contact| {
-            (contact.program.clone(), contact.destination.clone())
-        };
-        let Some((known, last)) = &mut self.known else {
-            // What the history held when the window opened is not news.
-            self.known = Some((read.contacts.iter().map(key).collect(), now));
-            return;
-        };
-        // A longer period brings older contacts for the first time too; those are not new.
-        let recent = *last - CONTACT_DELAY;
-        let mut fresh = Vec::new();
-        for contact in &read.contacts {
-            if known.insert(key(contact)) && contact.at >= recent {
-                fresh.push(contact);
-            }
-        }
-        *last = now;
+        let fresh = self.fresh.take(&read.contacts);
         if self.page != Page::New {
             self.unseen += fresh.len();
-        }
-        let programs: Vec<&str> = fresh
-            .iter()
-            .filter(|contact| contact.new_program)
-            .map(|contact| crate::format::name(&contact.program))
-            .collect();
-        if let (Some(alerts), Some(first)) = (&self.alerts, programs.first()) {
-            let title = match programs.len() {
-                1 => format!("{first} used the network for the first time"),
-                count => format!("{count} programs used the network for the first time"),
-            };
-            let body = match programs.len() {
-                1 => fresh
-                    .iter()
-                    .find(|contact| contact.new_program)
-                    .map(|contact| format!("It reached {}.", contact.destination))
-                    .unwrap_or_default(),
-                _ => programs.join(", "),
-            };
-            alerts.tell(&title, &body);
         }
     }
 
@@ -870,6 +821,7 @@ impl Render for Viewer {
                 ),
             )
             .child(self.render_toolbar(cx))
+            .children(self.render_advice(cx))
             .child(div().flex_1().min_h(px(0.)).child(page))
     }
 }

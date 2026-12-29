@@ -18,6 +18,9 @@ infernal-net.workspace = true
 infernal-places.workspace = true
 infernal-store.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+tray-icon.workspace = true
+
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 # Renders a headless window to an image for screenshot tests. GPUI picks this renderer

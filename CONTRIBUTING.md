@@ -79,6 +79,12 @@ again when the views they show change.
   `feat: ...`, `fix(viewer): ...`, `docs: ...`.
 - **Line endings** are LF.
 
+## Licence
+
+The project is under the [MIT license](LICENSE-MIT) or the
+[Apache License, Version 2.0](LICENSE-APACHE), at the user's choice. Unless you say
+otherwise, anything you contribute is under both, with no further terms.
+
 ## Things that need a person
 
 Installing, the service, firewall rules and the notification-area icon can't be covered

@@ -155,6 +155,17 @@ over a one-way named pipe.
 the window's screenshot tests work. Security problems go through
 [SECURITY.md](SECURITY.md).
 
+## License
+
+Infernal Supervisor is free and open source, under either of
+
+- the [MIT license](LICENSE-MIT), or
+- the [Apache License, Version 2.0](LICENSE-APACHE),
+
+at your option. Use it, change it and share it as you like; it comes with no warranty.
+
+Copyright © 2026 The Infernal Supervisor authors.
+
 ## Credits
 
 - The window is drawn with [GPUI](https://www.gpui.rs).

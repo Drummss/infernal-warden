@@ -10,7 +10,8 @@ so it needs no driver. It sees destinations and sizes, not contents.
 
 - `crates/infernal-net` subscribes to the events and names the program behind each one.
 - `crates/infernal-store` keeps the history in a SQLite database: totals for each minute,
-  program and remote end, and the names that addresses were looked up under.
+  program and remote end, the names that addresses were looked up under, and when each
+  program first reached each destination.
 - `crates/infernal-install` installs the programs for the whole computer, controls the
   collector's service, and reports what is installed.
 - `apps/collector` records into the history, as a service or from a terminal, and reports
@@ -73,11 +74,20 @@ kept minute by minute for 30 days and hour by hour for a year, then dropped.
 cargo run -p infernal-viewer
 ```
 
-It needs no special rights either. It lists the programs that used the network over the
-last hour, 24 hours or 7 days, most sent first, and shows the chosen one's destinations
-with their ports, sizes and connections. It reads the history again every five seconds, so
-what the collector records while it is open shows by itself. A path after the command,
-as in `cargo run -p infernal-viewer -- target\check.db`, opens another database.
+It needs no special rights either, and looks back over the last hour, 24 hours or 7 days:
+
+- Programs lists each program that used the network, most sent first, and shows the chosen
+  one's traffic over the period and its destinations with their ports, sizes and
+  connections.
+- Destinations turns that around: each place traffic went, and the programs that reached
+  it.
+- New lists the destinations each program reached for the first time, newest first, and
+  marks the programs that had never used the network before.
+
+The search box narrows either list to the programs and destinations with the text in
+their names. The window reads the history again every five seconds, so what the collector
+records while it is open shows by itself. A path after the command, as in
+`cargo run -p infernal-viewer -- target\check.db`, opens another database.
 
 The Live page shows what is happening now: the collector serves a feed on a named pipe,
 `\\.\pipe\infernal-supervisor-live`, with what each program exchanged in each second, and

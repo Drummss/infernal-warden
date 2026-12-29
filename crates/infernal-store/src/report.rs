@@ -3,6 +3,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     net::IpAddr,
+    time::SystemTime,
 };
 
 use infernal_net::Protocol;
@@ -35,6 +36,19 @@ pub struct ProgramUsage {
     /// Each destination, most sent first: a name where its address was looked up under
     /// one, or else the address. Addresses that share a name are one destination.
     pub destinations: Vec<(String, Totals)>,
+}
+
+/// The first time a program exchanged anything with a destination.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Contact {
+    /// The path of the program's executable.
+    pub program: String,
+    /// A name, or an address never looked up under one.
+    pub destination: String,
+    /// When, to the minute.
+    pub at: SystemTime,
+    /// Whether this was also the first time the program used the network at all.
+    pub new_program: bool,
 }
 
 /// One program's totals with one remote end.

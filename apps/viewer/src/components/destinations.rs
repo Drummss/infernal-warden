@@ -28,6 +28,7 @@ pub struct DestinationTable {
     /// Each destination, after the program it belongs to when the table spans programs.
     rows: Vec<(Option<String>, String, Totals)>,
     programs: bool,
+    heading: &'static str,
 }
 
 impl DestinationTable {
@@ -39,7 +40,15 @@ impl DestinationTable {
                 .map(|(destination, totals)| (None, destination.clone(), totals.clone()))
                 .collect(),
             programs: false,
+            heading: "Destination",
         }
+    }
+
+    /// What the rows are called, when they aren't destinations: the programs that reached
+    /// one destination, say.
+    pub fn heading(mut self, heading: &'static str) -> Self {
+        self.heading = heading;
+        self
     }
 
     /// Destinations of several programs, each row led by its program's name.
@@ -50,6 +59,7 @@ impl DestinationTable {
                 .map(|(program, destination, totals)| (Some(program), destination, totals))
                 .collect(),
             programs: true,
+            heading: "Destination",
         }
     }
 }
@@ -64,7 +74,7 @@ impl RenderOnce for DestinationTable {
             .when(self.programs, |heading| {
                 heading.child(div().w(PROGRAM_WIDTH).flex_shrink_0().child("Program"))
             })
-            .child(div().flex_1().child("Destination"))
+            .child(div().flex_1().child(self.heading))
             .child(div().w(PORTS_WIDTH).flex_shrink_0().child("Ports"))
             .child(number(AMOUNT_WIDTH, "Sent"))
             .child(number(AMOUNT_WIDTH, "Received"))

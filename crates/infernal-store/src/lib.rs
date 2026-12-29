@@ -12,7 +12,7 @@ mod batch;
 mod report;
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs,
     net::IpAddr,
     path::{Path, PathBuf},
@@ -24,7 +24,7 @@ use infernal_net::Protocol;
 use rusqlite::{Connection, OpenFlags, params};
 
 pub use batch::Batch;
-pub use report::{ProgramUsage, Totals};
+pub use report::{Contact, ProgramUsage, Totals};
 
 /// Where the history is kept unless a program is told otherwise. Everyone on this computer
 /// shares it: the collector writes it as administrator, and whoever reads it doesn't.
@@ -40,10 +40,13 @@ pub const BY_THE_MINUTE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// How long traffic is kept at all.
 pub const KEPT: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
+/// How many first contacts are read at most.
+pub const CONTACTS: usize = 500;
+
 /// How long to wait for the other side to finish with the database.
 const BUSY: Duration = Duration::from_secs(5);
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE program (
@@ -72,6 +75,24 @@ CREATE TABLE name (
 PRAGMA user_version = 1;
 ";
 
+/// What version 2 adds to a version 1 database: when each program first exchanged
+/// anything with each destination, filled in from the traffic already recorded.
+const FIRST_CONTACTS: &str = "
+CREATE TABLE contact (
+    program INTEGER NOT NULL REFERENCES program (id),
+    destination TEXT NOT NULL,    -- a name, or an address never looked up under one
+    first INTEGER NOT NULL,       -- seconds since 1970
+    PRIMARY KEY (program, destination)
+) WITHOUT ROWID;
+INSERT INTO contact (program, destination, first)
+SELECT flow.program,
+       coalesce((SELECT name FROM name WHERE name.address = flow.address
+                 ORDER BY seen DESC LIMIT 1), flow.address),
+       min(flow.minute) * 60
+FROM flow GROUP BY 1, 2;
+PRAGMA user_version = 2;
+";
+
 pub struct Store {
     connection: Connection,
 }
@@ -84,30 +105,41 @@ impl Store {
         }
         let connection =
             Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
-        Self::prepare(connection)
+        Self::prepare(connection, true)
     }
 
     /// Opens the database at `path` to read, which fails if the collector never made it.
+    /// One an older collector made is read as it is, without what later versions added.
     pub fn read(path: &Path) -> Result<Self> {
         let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .with_context(|| format!("opening {}", path.display()))?;
-        Self::prepare(connection)
+        Self::prepare(connection, false)
     }
 
     /// A database that lasts as long as this value, for tests.
     pub fn in_memory() -> Result<Self> {
-        Self::prepare(Connection::open_in_memory()?)
+        Self::prepare(Connection::open_in_memory()?, true)
     }
 
-    fn prepare(connection: Connection) -> Result<Self> {
+    /// Brings the database to this version when it is `writable`, which only the
+    /// collector's is.
+    fn prepare(mut connection: Connection, writable: bool) -> Result<Self> {
         connection.busy_timeout(BUSY)?;
-        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        match version {
-            0 => connection
-                .execute_batch(SCHEMA)
-                .context("creating the tables")?,
-            VERSION => {}
-            newer => bail!("the database is version {newer}, from a newer supervisor"),
+        let version = version(&connection)?;
+        if version > VERSION {
+            bail!("the database is version {version}, from a newer supervisor");
+        }
+        if writable && version < VERSION {
+            let transaction = connection.transaction()?;
+            if version < 1 {
+                transaction
+                    .execute_batch(SCHEMA)
+                    .context("creating the tables")?;
+            }
+            transaction
+                .execute_batch(FIRST_CONTACTS)
+                .context("adding first contacts")?;
+            transaction.commit()?;
         }
         Ok(Self { connection })
     }
@@ -116,8 +148,24 @@ impl Store {
     pub fn write(&mut self, batch: &Batch) -> Result<()> {
         let transaction = self.connection.transaction()?;
         {
+            let mut add_name = transaction.prepare_cached(
+                "INSERT INTO name (address, name, seen) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (address, name) DO UPDATE SET seen = max(seen, excluded.seen)",
+            )?;
+            for ((address, name), seen) in &batch.names {
+                add_name.execute(params![address.to_string(), name, seen])?;
+            }
             let mut add_program =
                 transaction.prepare_cached("INSERT OR IGNORE INTO program (path) VALUES (?1)")?;
+            // The names are in by now, so a destination looked up in this batch goes by
+            // its name from its first contact on.
+            let mut add_contact = transaction.prepare_cached(
+                "INSERT OR IGNORE INTO contact (program, destination, first)
+                 VALUES (?1,
+                         coalesce((SELECT name FROM name WHERE address = ?2
+                                   ORDER BY seen DESC LIMIT 1), ?2),
+                         ?3)",
+            )?;
             let mut find_program =
                 transaction.prepare_cached("SELECT id FROM program WHERE path = ?1")?;
             let mut add_flow = transaction.prepare_cached(
@@ -150,13 +198,11 @@ impl Store {
                     counts.received as i64,
                     counts.connections as i64,
                 ])?;
-            }
-            let mut add_name = transaction.prepare_cached(
-                "INSERT INTO name (address, name, seen) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (address, name) DO UPDATE SET seen = max(seen, excluded.seen)",
-            )?;
-            for ((address, name), seen) in &batch.names {
-                add_name.execute(params![address.to_string(), name, seen])?;
+                add_contact.execute(params![
+                    program,
+                    flow.remote.ip().to_string(),
+                    flow.minute * 60,
+                ])?;
             }
         }
         transaction.commit()?;
@@ -193,6 +239,68 @@ impl Store {
         transaction.execute("DELETE FROM name WHERE seen < ?1", [gone])?;
         transaction.commit()?;
         Ok(())
+    }
+
+    /// How each program's traffic was spread from `since` to `until`: the bytes it sent
+    /// and received in each of `buckets` equal stretches, oldest first. Traffic recorded
+    /// by the hour counts where its hour starts.
+    pub fn timelines(
+        &self,
+        since: SystemTime,
+        until: SystemTime,
+        buckets: usize,
+    ) -> Result<BTreeMap<String, Vec<(u64, u64)>>> {
+        let start = seconds(since) / 60 * 60;
+        let span = (seconds(until) - start).max(1);
+        let mut statement = self.connection.prepare(
+            "SELECT program.path, flow.minute, sum(flow.sent), sum(flow.received)
+             FROM flow JOIN program ON program.id = flow.program
+             WHERE flow.minute >= ?1 AND flow.minute * 60 < ?2
+             GROUP BY 1, 2",
+        )?;
+        let mut rows = statement.query([start / 60, seconds(until)])?;
+        let mut timelines: BTreeMap<String, Vec<(u64, u64)>> = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            let minute: i64 = row.get(1)?;
+            let into = ((minute * 60 - start) as i128 * buckets as i128 / span as i128) as usize;
+            let timeline = timelines
+                .entry(row.get(0)?)
+                .or_insert_with(|| vec![(0, 0); buckets]);
+            if let Some((sent, received)) = timeline.get_mut(into) {
+                *sent += row.get::<_, i64>(2)? as u64;
+                *received += row.get::<_, i64>(3)? as u64;
+            }
+        }
+        Ok(timelines)
+    }
+
+    /// The destinations programs first exchanged anything with from `since` on, newest
+    /// first, up to [`CONTACTS`] of them. A database from before first contacts were
+    /// kept has none.
+    pub fn contacts(&self, since: SystemTime) -> Result<Vec<Contact>> {
+        if version(&self.connection)? < 2 {
+            return Ok(Vec::new());
+        }
+        let mut statement = self.connection.prepare(
+            "SELECT program.path, contact.destination, contact.first,
+                    contact.first = (SELECT min(first) FROM contact AS other
+                                     WHERE other.program = contact.program)
+             FROM contact JOIN program ON program.id = contact.program
+             WHERE contact.first >= ?1
+             ORDER BY contact.first DESC, 1, 2
+             LIMIT ?2",
+        )?;
+        let mut rows = statement.query([seconds(since), CONTACTS as i64])?;
+        let mut contacts = Vec::new();
+        while let Some(row) = rows.next()? {
+            contacts.push(Contact {
+                program: row.get(0)?,
+                destination: row.get(1)?,
+                at: UNIX_EPOCH + Duration::from_secs(row.get::<_, i64>(2)? as u64),
+                new_program: row.get(3)?,
+            });
+        }
+        Ok(contacts)
     }
 
     /// What each program exchanged with each destination from `since` on, most sent first.
@@ -232,6 +340,10 @@ impl Store {
         }
         Ok(report::fold(found, &names))
     }
+}
+
+fn version(connection: &Connection) -> Result<i64> {
+    Ok(connection.query_row("PRAGMA user_version", [], |row| row.get(0))?)
 }
 
 /// Seconds since 1970, which a time before then counts as zero.
@@ -389,6 +501,89 @@ mod tests {
             store.report(at(0))?[0].destinations[0].0,
             "kept.example.com"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn traffic_is_spread_over_the_stretches_it_fell_in() -> Result<()> {
+        let mut store = Store::in_memory()?;
+        store.write(&batch(&[
+            traffic(3600, Action::Sent, "1.1.1.1:443", 10),
+            traffic(3660, Action::Received, "1.1.1.1:443", 4),
+            traffic(3600 + 45 * 60, Action::Sent, "2.2.2.2:443", 7),
+            // Before and after the hour asked for.
+            traffic(600, Action::Sent, "1.1.1.1:443", 1000),
+            traffic(7200, Action::Sent, "1.1.1.1:443", 1000),
+        ]))?;
+        let timelines = store.timelines(at(3600), at(7200), 4)?;
+        assert_eq!(timelines[r"C:\app.exe"], [(10, 4), (0, 0), (0, 0), (7, 0)]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_destination_is_a_first_contact_once() -> Result<()> {
+        let mut store = Store::in_memory()?;
+        let mut first = batch(&[
+            traffic(600, Action::Sent, "1.1.1.1:443", 1),
+            traffic(600, Action::Sent, "9.9.9.9:443", 1),
+        ]);
+        first.learn(&lookup(590, "one.example.com", "1.1.1.1"));
+        store.write(&first)?;
+        // The same name at another address, later, isn't new; another name is.
+        let mut second = batch(&[
+            traffic(9000, Action::Sent, "1.0.0.1:443", 1),
+            traffic(9000, Action::Sent, "2.2.2.2:443", 1),
+        ]);
+        second.learn(&lookup(8990, "one.example.com", "1.0.0.1"));
+        second.learn(&lookup(8990, "two.example.com", "2.2.2.2"));
+        store.write(&second)?;
+
+        let all = store.contacts(at(0))?;
+        let named: Vec<_> = all
+            .iter()
+            .map(|contact| (contact.destination.as_str(), contact.new_program))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("two.example.com", false),
+                ("9.9.9.9", true),
+                ("one.example.com", true),
+            ]
+        );
+        assert_eq!(all[0].at, at(9000));
+        assert_eq!(store.contacts(at(1000))?.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn an_older_database_gains_first_contacts_from_its_traffic() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("history.db");
+        {
+            let connection = Connection::open(&path)?;
+            connection.execute_batch(SCHEMA)?;
+            connection.execute_batch(
+                "INSERT INTO program (id, path) VALUES (1, 'app');
+                 INSERT INTO flow VALUES (10, 1, 6, '1.1.1.1', 443, 5, 0, 0);
+                 INSERT INTO flow VALUES (20, 1, 6, '1.1.1.1', 443, 5, 0, 0);
+                 INSERT INTO flow VALUES (30, 1, 6, '2.2.2.2', 443, 5, 0, 0);
+                 INSERT INTO name VALUES ('1.1.1.1', 'one.example.com', 100);",
+            )?;
+        }
+        // Until the collector opens it, it reads as it is, with no first contacts.
+        let old = Store::read(&path)?;
+        assert_eq!(old.report(at(0))?[0].total.sent, 15);
+        assert!(old.contacts(at(0))?.is_empty());
+        drop(old);
+
+        Store::open(&path)?;
+        let contacts = Store::read(&path)?.contacts(at(0))?;
+        assert_eq!(contacts.len(), 2);
+        assert_eq!(contacts[0].destination, "2.2.2.2");
+        assert_eq!(contacts[0].at, at(30 * 60));
+        assert_eq!(contacts[1].destination, "one.example.com");
+        assert_eq!(contacts[1].at, at(10 * 60));
         Ok(())
     }
 

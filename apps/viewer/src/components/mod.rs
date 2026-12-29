@@ -9,6 +9,7 @@
 mod card;
 mod chart;
 mod component_card;
+mod contacts;
 mod destinations;
 mod icon;
 mod notice;
@@ -20,6 +21,7 @@ use gpui_kit::{App, BoxShadow, ClickEvent, Window, point, px};
 pub use card::{card, pill, stat};
 pub use chart::{TrafficChart, chart_key};
 pub use component_card::ComponentCard;
+pub use contacts::{ContactRow, ContactTable};
 pub use destinations::DestinationTable;
 pub use icon::icon;
 pub use notice::notice;

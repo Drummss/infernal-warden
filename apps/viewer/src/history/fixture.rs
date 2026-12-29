@@ -7,15 +7,17 @@ use std::{
 
 use anyhow::Result;
 use infernal_net::Protocol;
-use infernal_store::{ProgramUsage, Totals};
+use infernal_store::{Contact, ProgramUsage, Totals};
 
-use super::History;
+use super::{BUCKETS, History, Read};
 
 type Answer = Box<dyn Fn(Duration) -> Result<Option<Vec<ProgramUsage>>> + Send>;
 
 /// Answers each read with what its closure returns for how far back the read goes.
 pub struct Fixture {
     answer: Mutex<Answer>,
+    /// First contacts, each with how long before the read it happened.
+    contacts: Mutex<Vec<(Duration, Contact)>>,
 }
 
 impl Fixture {
@@ -24,6 +26,7 @@ impl Fixture {
     ) -> Arc<Self> {
         Arc::new(Self {
             answer: Mutex::new(Box::new(answer)),
+            contacts: Mutex::new(Vec::new()),
         })
     }
 
@@ -38,11 +41,61 @@ impl Fixture {
     }
 }
 
-impl History for Fixture {
-    fn report(&self, since: SystemTime) -> Result<Option<Vec<ProgramUsage>>> {
-        let back = SystemTime::now().duration_since(since).unwrap_or_default();
-        (self.answer.lock().unwrap())(back)
+impl Fixture {
+    /// `program` first reached `destination` `ago` before each read.
+    pub fn contact(&self, ago: Duration, program: &str, destination: &str, new_program: bool) {
+        self.contacts.lock().unwrap().push((
+            ago,
+            Contact {
+                program: program.to_owned(),
+                destination: destination.to_owned(),
+                at: SystemTime::UNIX_EPOCH,
+                new_program,
+            },
+        ));
     }
+}
+
+impl History for Fixture {
+    fn read(&self, since: SystemTime, until: SystemTime) -> Result<Option<Read>> {
+        let back = until.duration_since(since).unwrap_or_default();
+        let Some(usage) = (self.answer.lock().unwrap())(back)? else {
+            return Ok(None);
+        };
+        let contacts = self
+            .contacts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(ago, _)| *ago <= back)
+            .map(|(ago, contact)| Contact {
+                at: until - *ago,
+                ..contact.clone()
+            })
+            .collect();
+        Ok(Some(Read {
+            timelines: usage
+                .iter()
+                .map(|program| (program.program.clone(), spread(&program.total)))
+                .collect(),
+            usage,
+            contacts,
+        }))
+    }
+}
+
+/// `total` spread unevenly over the period after a quiet start, so a chart has a shape.
+fn spread(total: &Totals) -> Vec<(u64, u64)> {
+    let weight = |at: usize| if at < 6 { 0 } else { 1 + (at as u64 * 7) % 5 };
+    let all: u64 = (0..BUCKETS).map(weight).sum();
+    (0..BUCKETS)
+        .map(|at| {
+            (
+                total.sent * weight(at) / all,
+                total.received * weight(at) / all,
+            )
+        })
+        .collect()
 }
 
 /// What was exchanged with one destination over TCP `ports`.

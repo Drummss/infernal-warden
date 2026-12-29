@@ -25,9 +25,42 @@ pub(crate) fn open_with(
     history: Arc<Fixture>,
     setup: Arc<setup::Fixture>,
 ) -> (AnyWindowHandle, Entity<Viewer>) {
-    ui.open_view(1100., 640., move |_, cx| {
-        cx.new(|cx| Viewer::new(history, setup, crate::live::fixture::Fixture::new(), cx))
+    ui.open_view(1180., 760., move |window, cx| {
+        cx.new(|cx| {
+            Viewer::new(
+                history,
+                setup,
+                crate::live::fixture::Fixture::new(),
+                window,
+                cx,
+            )
+        })
     })
+}
+
+/// How many programs the window's history holds.
+fn programs(ui: &mut Ui, view: &Entity<Viewer>) -> usize {
+    ui.cx
+        .update(|cx| view.read(cx).history().map_or(0, |read| read.usage.len()))
+}
+
+fn click(ui: &mut Ui, window: AnyWindowHandle, id: impl Into<gpui_kit::ElementId>) {
+    let id = id.into();
+    ui.window(window, |window, cx| window.click(id, cx));
+    ui.settle(window);
+}
+
+fn search(ui: &mut Ui, window: AnyWindowHandle, view: &Entity<Viewer>, text: &str) {
+    let input = ui.cx.update(|cx| view.read(cx).search.clone());
+    ui.window(window, |window, cx| {
+        input.update(cx, |state, cx| state.set_value(text.to_owned(), window, cx));
+    });
+    ui.settle(window);
+}
+
+fn shows(ui: &mut Ui, window: AnyWindowHandle, id: impl Into<gpui_kit::ElementId>) -> bool {
+    let id = id.into();
+    ui.window(window, |window, _| window.try_find(id).is_some())
 }
 
 fn selected(ui: &mut Ui, view: &Entity<Viewer>) -> Option<String> {
@@ -75,12 +108,8 @@ fn a_period_reads_that_far_back() {
 
     ui.window(window, |window, cx| window.click("period-hour", cx));
     ui.settle(window);
-    let (period, programs) = ui.cx.update(|cx| {
-        let view = view.read(cx);
-        (view.period, view.usage().len())
-    });
-    assert_eq!(period, Period::Hour);
-    assert_eq!(programs, 1);
+    assert_eq!(ui.cx.update(|cx| view.read(cx).period), Period::Hour);
+    assert_eq!(programs(&mut ui, &view), 1);
     // Firefox isn't in the last hour, so the choice moves to what is.
     assert_eq!(selected(&mut ui, &view).as_deref(), Some(SYNC));
 }
@@ -93,12 +122,12 @@ fn what_the_collector_records_shows_on_the_next_read() {
         &[("storage.example.com", fixture::totals(10, 20, 1, &[443]))],
     )]);
     let (window, view) = open(&mut ui, history.clone());
-    assert_eq!(ui.cx.update(|cx| view.read(cx).usage().len()), 1);
+    assert_eq!(programs(&mut ui, &view), 1);
 
     history.set(fixture::day());
     ui.cx.advance_clock(REFRESH);
     ui.settle(window);
-    assert_eq!(ui.cx.update(|cx| view.read(cx).usage().len()), 3);
+    assert_eq!(programs(&mut ui, &view), 3);
     // The program chosen before is still in the history, so it stays chosen.
     assert_eq!(selected(&mut ui, &view).as_deref(), Some(SYNC));
 }
@@ -139,4 +168,103 @@ fn a_history_that_can_t_be_read_says_why() {
         r"opening C:\ProgramData\Infernal Supervisor\history.db: unable to open database file"
     );
     ui.assert_snapshot(window, "viewer_failed");
+}
+
+#[test]
+fn a_search_narrows_the_list_to_what_matches() {
+    let mut ui = Ui::new();
+    let (window, view) = open(&mut ui, Fixture::of(fixture::day()));
+    search(&mut ui, window, &view, "storage");
+    // Only the sync client reaches a destination with that in its name.
+    assert!(!shows(&mut ui, window, ("program", 0usize)));
+    assert!(shows(&mut ui, window, ("program", 1usize)));
+    assert!(!shows(&mut ui, window, ("program", 2usize)));
+    ui.assert_snapshot(window, "viewer_search");
+
+    search(&mut ui, window, &view, "no such thing");
+    assert!(!shows(&mut ui, window, ("program", 1usize)));
+    ui.assert_snapshot(window, "viewer_search_nothing");
+
+    search(&mut ui, window, &view, "");
+    assert!(shows(&mut ui, window, ("program", 0usize)));
+}
+
+#[test]
+fn destinations_show_the_programs_that_reached_them() {
+    let mut ui = Ui::new();
+    let mut usage = fixture::day();
+    // The sync client reaches the browser's busiest destination too.
+    usage[1] = fixture::program(
+        SYNC,
+        &[
+            (
+                "storage.example.com",
+                fixture::totals(5_600_000, 720_000, 3, &[443]),
+            ),
+            (
+                "video.example.com",
+                fixture::totals(90_000, 12_000, 1, &[443]),
+            ),
+        ],
+    );
+    let (window, view) = open(&mut ui, Fixture::of(usage));
+    click(&mut ui, window, "page-destinations");
+    // It opens on the destination most was sent to.
+    ui.assert_snapshot(window, "destinations_page");
+
+    click(&mut ui, window, ("destination", 1usize));
+    assert_eq!(
+        ui.cx
+            .update(|cx| view.read(cx).selected_destination.clone())
+            .as_deref(),
+        Some("storage.example.com")
+    );
+}
+
+#[test]
+fn first_contacts_are_listed_newest_first() {
+    let mut ui = Ui::new();
+    let history = Fixture::of(fixture::day());
+    history.contact(
+        Duration::from_secs(5 * 60),
+        FIREFOX,
+        "cdn.example.net",
+        false,
+    );
+    history.contact(
+        Duration::from_secs(3 * 60 * 60),
+        r"C:\Tools\updater.exe",
+        "updates.example.com",
+        true,
+    );
+    // Outside the 24 hours the window opens on.
+    history.contact(
+        Duration::from_secs(3 * 24 * 60 * 60),
+        SYNC,
+        "old.example.com",
+        false,
+    );
+    let (window, view) = open(&mut ui, history);
+    click(&mut ui, window, "page-new");
+    assert_eq!(
+        ui.cx
+            .update(|cx| view.read(cx).history().map(|read| read.contacts.len())),
+        Some(2)
+    );
+    ui.assert_snapshot(window, "new_page");
+
+    click(&mut ui, window, "period-week");
+    assert_eq!(
+        ui.cx
+            .update(|cx| view.read(cx).history().map(|read| read.contacts.len())),
+        Some(3)
+    );
+}
+
+#[test]
+fn a_period_with_no_first_contacts_says_nothing_is_new() {
+    let mut ui = Ui::new();
+    let (window, _) = open(&mut ui, Fixture::of(fixture::day()));
+    click(&mut ui, window, "page-new");
+    ui.assert_snapshot(window, "new_page_nothing");
 }

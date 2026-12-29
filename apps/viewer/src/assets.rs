@@ -6,7 +6,9 @@ use gpui_kit::{AssetSource, Result, SharedString, assets::Assets};
 
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
-    [Activity, AppWindow, ArrowDown, ArrowUp, Database, Radar]
+    [
+        Activity, AppWindow, ArrowDown, ArrowUp, Database, Radar, Search
+    ]
 );
 
 pub struct AppAssets;

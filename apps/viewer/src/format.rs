@@ -1,6 +1,6 @@
 //! How sizes, programs and ports read in the window.
 
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 use infernal_net::Protocol;
 
@@ -35,6 +35,17 @@ pub fn port(protocol: Protocol, port: u16) -> String {
     }
 }
 
+/// How long ago something happened, to the largest whole unit.
+pub fn ago(since: Duration) -> String {
+    let minutes = since.as_secs() / 60;
+    match minutes {
+        0 => String::from("just now"),
+        1..60 => format!("{minutes} min ago"),
+        60..1440 => format!("{} h ago", minutes / 60),
+        _ => format!("{} d ago", minutes / 1440),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,6 +62,16 @@ mod tests {
         assert_eq!(name(r"C:\Program Files\App\app.exe"), "app.exe");
         assert_eq!(name("System"), "System");
         assert_eq!(name("pid 412"), "pid 412");
+    }
+
+    #[test]
+    fn how_long_ago_uses_the_largest_whole_unit() {
+        let minutes = |count: u64| Duration::from_secs(count * 60);
+        assert_eq!(ago(Duration::from_secs(59)), "just now");
+        assert_eq!(ago(minutes(59)), "59 min ago");
+        assert_eq!(ago(minutes(60)), "1 h ago");
+        assert_eq!(ago(minutes(23 * 60 + 59)), "23 h ago");
+        assert_eq!(ago(minutes(3 * 24 * 60)), "3 d ago");
     }
 
     #[test]

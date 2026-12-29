@@ -40,8 +40,16 @@ fn main() {
                 window_min_size: Some(size(px(1040.), px(560.))),
                 ..TitleBar::window_options()
             };
-            gpui_kit::open_window(options, cx, |_, cx| {
-                cx.new(|cx| Viewer::new(history, setup, std::rc::Rc::new(live::Local::new()), cx))
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| {
+                    Viewer::new(
+                        history,
+                        setup,
+                        std::rc::Rc::new(live::Local::new()),
+                        window,
+                        cx,
+                    )
+                })
             })
             .detach_and_log_err(cx);
             cx.activate(true);

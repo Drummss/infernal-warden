@@ -13,12 +13,13 @@ use crate::{
 };
 
 fn open(ui: &mut Ui, live: Rc<Fixture>) -> (AnyWindowHandle, Entity<Viewer>) {
-    let (window, view) = ui.open_view(1100., 640., move |_, cx| {
+    let (window, view) = ui.open_view(1100., 640., move |window, cx| {
         cx.new(|cx| {
             Viewer::new(
                 History::of(history::day()),
                 setup::Fixture::new(setup::fresh()),
                 live,
+                window,
                 cx,
             )
         })

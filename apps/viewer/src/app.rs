@@ -1,10 +1,14 @@
-//! The window: the programs that used the network over a period down the side, and where
-//! the chosen one's traffic went beside them.
+//! The window: a toolbar with its pages, and under it the page chosen. Programs and
+//! Destinations show the history over a period from either side, New lists first
+//! contacts, Live follows the collector's feed, and Settings manages what is installed.
 //!
 //! The history is read again every few seconds, off the window's thread, so what the
 //! collector records while the window is open shows without asking.
 
+mod destinations_page;
 mod live_page;
+mod new_page;
+mod programs_page;
 mod settings_page;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -17,20 +21,24 @@ use std::{
 
 use anyhow::Result;
 use gpui_kit::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement as _, Styled, Task, TestSupportExt as _, Window,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Render, StatefulInteractiveElement as _, Styled, Subscription, Task,
+    TestSupportExt as _, Window,
     assets::IconName,
-    component::{TitleBar, h_flex, scroll::ScrollableElement, v_flex},
+    component::{
+        TitleBar, h_flex,
+        input::{Input, InputEvent, InputState},
+        scroll::ScrollableElement,
+        v_flex,
+    },
     div, px, relative,
 };
 use infernal_install::{Component, ServiceState, setup::Action};
 use infernal_net::live::Activity;
-use infernal_store::ProgramUsage;
 
 use crate::{
-    components::{DestinationTable, ProgramRow, Segmented, icon, notice, stat},
-    format,
-    history::History,
+    components::{ProgramRow, Segmented, icon, notice},
+    history::{History, Read},
     live::Live,
     setup::{Components, Setup},
     theme::{self, color},
@@ -51,17 +59,27 @@ const LIVE_WINDOW: Duration = Duration::from_secs(60);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Programs,
+    Destinations,
+    New,
     Live,
     Settings,
 }
 
 impl Page {
-    const ALL: [Page; 3] = [Page::Programs, Page::Live, Page::Settings];
+    const ALL: [Page; 5] = [
+        Page::Programs,
+        Page::Destinations,
+        Page::New,
+        Page::Live,
+        Page::Settings,
+    ];
 
     /// Its tab's id.
     fn id(self) -> &'static str {
         match self {
             Page::Programs => "page-programs",
+            Page::Destinations => "page-destinations",
+            Page::New => "page-new",
             Page::Live => "page-live",
             Page::Settings => "page-settings",
         }
@@ -70,9 +88,16 @@ impl Page {
     fn label(self) -> &'static str {
         match self {
             Page::Programs => "Programs",
+            Page::Destinations => "Destinations",
+            Page::New => "New",
             Page::Live => "Live",
             Page::Settings => "Settings",
         }
+    }
+
+    /// Whether the page shows the history over the period chosen.
+    fn has_period(self) -> bool {
+        matches!(self, Page::Programs | Page::Destinations | Page::New)
     }
 }
 
@@ -113,7 +138,7 @@ impl Period {
         }
     }
 
-    /// The period in a sentence, after "in".
+    /// The period in a sentence, after "in" or "over".
     fn phrase(self) -> &'static str {
         match self {
             Period::Hour => "the last hour",
@@ -129,7 +154,7 @@ enum Shown {
     Reading,
     /// The collector has never recorded anything.
     NoHistory,
-    Usage(Vec<ProgramUsage>),
+    History(Read),
     /// Why the history couldn't be read.
     Failed(String),
 }
@@ -141,6 +166,11 @@ pub struct Viewer {
     /// The path of the program whose destinations show. It stays chosen across reads for
     /// as long as the program is in them.
     selected: Option<String>,
+    /// The destination whose programs show, likewise.
+    selected_destination: Option<String>,
+    /// What the lists of programs and destinations are narrowed to.
+    search: Entity<InputState>,
+    _search_changes: Subscription,
     /// Reads the history now and then again every [`REFRESH`]. Replacing it reads at once.
     refresh: Task<()>,
     setup: Arc<dyn Setup>,
@@ -167,13 +197,23 @@ impl Viewer {
         history: Arc<dyn History>,
         setup: Arc<dyn Setup>,
         live: Rc<dyn Live>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let search_changes = cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         Self {
             history,
             period: Period::Day,
             shown: Shown::Reading,
             selected: None,
+            selected_destination: None,
+            search,
+            _search_changes: search_changes,
             refresh: Self::watch(cx),
             setup,
             page: Page::Programs,
@@ -277,7 +317,125 @@ impl Viewer {
         cx.notify();
     }
 
-    /// The strip under the title bar: the pages, and whether anything is recording.
+    fn watch(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(read) = this.update(cx, |this, cx| this.read(cx)) else {
+                    break;
+                };
+                let result = read.await;
+                if this.update(cx, |this, cx| this.show(result, cx)).is_err() {
+                    break;
+                }
+                cx.background_executor().timer(REFRESH).await;
+            }
+        })
+    }
+
+    fn read(&self, cx: &mut Context<Self>) -> Task<Result<Option<Read>>> {
+        let history = self.history.clone();
+        let until = SystemTime::now();
+        let since = until - self.period.length();
+        cx.background_executor()
+            .spawn(async move { history.read(since, until) })
+    }
+
+    fn show(&mut self, result: Result<Option<Read>>, cx: &mut Context<Self>) {
+        self.shown = match result {
+            Ok(Some(read)) => {
+                let kept = self
+                    .selected
+                    .as_ref()
+                    .is_some_and(|path| read.usage.iter().any(|program| &program.program == path));
+                if !kept {
+                    self.selected = read.usage.first().map(|program| program.program.clone());
+                }
+                Shown::History(read)
+            }
+            Ok(None) => Shown::NoHistory,
+            Err(error) => Shown::Failed(format!("{error:#}")),
+        };
+        cx.notify();
+    }
+
+    fn set_period(&mut self, period: Period, cx: &mut Context<Self>) {
+        if self.period != period {
+            self.period = period;
+            self.refresh = Self::watch(cx);
+            cx.notify();
+        }
+    }
+
+    /// The history as last read, if it could be.
+    fn history(&self) -> Option<&Read> {
+        match &self.shown {
+            Shown::History(read) => Some(read),
+            _ => None,
+        }
+    }
+
+    /// What the search box holds, in lower case, to match names against.
+    fn query(&self, cx: &Context<Self>) -> String {
+        self.search.read(cx).value().trim().to_lowercase()
+    }
+
+    /// What a page of the history shows in place of it: nothing yet, that there is none,
+    /// or why it can't be read.
+    fn history_notice(&self) -> Option<AnyElement> {
+        match &self.shown {
+            Shown::History(_) => None,
+            Shown::Reading => Some(div().into_any_element()),
+            Shown::NoHistory => Some(
+                notice(
+                    IconName::Radar,
+                    "No history yet",
+                    "Nothing has been recorded on this computer. Settings installs the \
+                     collector, which records from then on.",
+                )
+                .into_any_element(),
+            ),
+            Shown::Failed(why) => Some(
+                notice(
+                    IconName::TriangleAlert,
+                    "The history can't be read",
+                    why.clone(),
+                )
+                .into_any_element(),
+            ),
+        }
+    }
+
+    /// What a page says when the period holds nothing.
+    fn quiet_notice(&self) -> AnyElement {
+        notice(
+            IconName::Radar,
+            "Nothing left this computer",
+            format!(
+                "No program used the network in {} while the collector was recording.",
+                self.period.phrase()
+            ),
+        )
+        .into_any_element()
+    }
+
+    /// What stands in for the details when a list has no row to show them for.
+    fn nothing_listed(&self, query: &str) -> AnyElement {
+        if query.is_empty() {
+            return self.quiet_notice();
+        }
+        notice(
+            IconName::Search,
+            "Nothing matches",
+            format!(
+                "No program or destination in {} has \"{query}\" in its name.",
+                self.period.phrase()
+            ),
+        )
+        .into_any_element()
+    }
+
+    /// The strip under the title bar: the pages, how far back they look, and whether
+    /// anything is recording.
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut pages = Segmented::new();
         for page in Page::ALL {
@@ -288,6 +446,18 @@ impl Viewer {
                 cx.listener(move |this, _, _, cx| this.set_page(page, cx)),
             );
         }
+        let periods = self.page.has_period().then(|| {
+            let mut periods = Segmented::new();
+            for period in Period::ALL {
+                periods = periods.tab(
+                    period.id(),
+                    period.label(),
+                    period == self.period,
+                    cx.listener(move |this, _, _, cx| this.set_period(period, cx)),
+                );
+            }
+            periods
+        });
         let recording = match &self.components {
             // A collector serving the feed is recording, however it was started.
             _ if self.live_connected => Some((theme::SUCCESS, "Recording")),
@@ -311,6 +481,7 @@ impl Viewer {
             .border_color(color(theme::BORDER))
             .child(pages)
             .child(div().flex_1())
+            .children(periods)
             .children(recording.map(|(hex, label)| {
                 h_flex()
                     .id("recording")
@@ -329,87 +500,14 @@ impl Viewer {
             }))
     }
 
-    fn watch(cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn(async move |this, cx| {
-            loop {
-                let Ok(read) = this.update(cx, |this, cx| this.read(cx)) else {
-                    break;
-                };
-                let result = read.await;
-                if this.update(cx, |this, cx| this.show(result, cx)).is_err() {
-                    break;
-                }
-                cx.background_executor().timer(REFRESH).await;
-            }
-        })
-    }
-
-    fn read(&self, cx: &mut Context<Self>) -> Task<Result<Option<Vec<ProgramUsage>>>> {
-        let history = self.history.clone();
-        let since = SystemTime::now() - self.period.length();
-        cx.background_executor()
-            .spawn(async move { history.report(since) })
-    }
-
-    fn show(&mut self, result: Result<Option<Vec<ProgramUsage>>>, cx: &mut Context<Self>) {
-        self.shown = match result {
-            Ok(Some(usage)) => {
-                let kept = self
-                    .selected
-                    .as_ref()
-                    .is_some_and(|path| usage.iter().any(|program| &program.program == path));
-                if !kept {
-                    self.selected = usage.first().map(|program| program.program.clone());
-                }
-                Shown::Usage(usage)
-            }
-            Ok(None) => Shown::NoHistory,
-            Err(error) => Shown::Failed(format!("{error:#}")),
-        };
-        cx.notify();
-    }
-
-    fn set_period(&mut self, period: Period, cx: &mut Context<Self>) {
-        if self.period != period {
-            self.period = period;
-            self.refresh = Self::watch(cx);
-            cx.notify();
-        }
-    }
-
-    fn select(&mut self, program: String, cx: &mut Context<Self>) {
-        self.selected = Some(program);
-        cx.notify();
-    }
-
-    fn usage(&self) -> &[ProgramUsage] {
-        match &self.shown {
-            Shown::Usage(usage) => usage,
-            _ => &[],
-        }
-    }
-
-    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut periods = Segmented::new().fill();
-        for period in Period::ALL {
-            periods = periods.tab(
-                period.id(),
-                period.label(),
-                period == self.period,
-                cx.listener(move |this, _, _, cx| this.set_period(period, cx)),
-            );
-        }
-        let usage = self.usage();
-        let rows = usage.iter().enumerate().map(|(index, program)| {
-            let path = program.program.clone();
-            ProgramRow::new(
-                ("program", index),
-                format::name(&program.program).to_owned(),
-            )
-            .traffic(program.total.sent, program.total.received)
-            .selected(self.selected.as_ref() == Some(&program.program))
-            .on_click(cx.listener(move |this, _, _, cx| this.select(path.clone(), cx)))
-        });
+    /// The side list of a page: the search box, what the rows are with how many match,
+    /// and the rows.
+    fn render_list(
+        &self,
+        id: &'static str,
+        heading: &'static str,
+        rows: Vec<ProgramRow>,
+    ) -> AnyElement {
         v_flex()
             .w(theme::SIDEBAR_WIDTH)
             .flex_shrink_0()
@@ -419,8 +517,14 @@ impl Viewer {
             .pl(px(12.))
             .pr(px(4.))
             .py(px(12.))
-            .gap(px(14.))
-            .child(div().pr(px(8.)).child(periods))
+            .gap(px(12.))
+            .child(
+                div().pr(px(8.)).child(
+                    Input::new(&self.search)
+                        .prefix(icon(IconName::Search, 14., theme::TEXT_MUTED))
+                        .cleanable(true),
+                ),
+            )
             .child(
                 h_flex()
                     .px(px(10.))
@@ -428,98 +532,49 @@ impl Viewer {
                     .justify_between()
                     .text_size(theme::META)
                     .text_color(color(theme::TEXT_MUTED))
-                    .child("Programs")
-                    .child(usage.len().to_string()),
+                    .child(heading)
+                    .child(rows.len().to_string()),
             )
             .child(
                 div()
-                    .id("programs")
+                    .id(id)
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_y_scrollbar()
                     // The scrollbar gets a gutter of its own instead of covering the rows.
                     .child(v_flex().pr(px(12.)).gap(px(2.)).children(rows)),
             )
+            .into_any_element()
     }
 
-    fn render_main(&self) -> AnyElement {
-        match &self.shown {
-            Shown::Reading => div().into_any_element(),
-            Shown::NoHistory => notice(
-                IconName::Radar,
-                "No history yet",
-                "Start the collector from an administrator terminal with \
-                 `supervisor-collector record`, and what it records shows here.",
-            )
-            .into_any_element(),
-            Shown::Failed(why) => notice(
-                IconName::TriangleAlert,
-                "The history can't be read",
-                why.clone(),
-            )
-            .into_any_element(),
-            Shown::Usage(usage) => {
-                let chosen = usage
-                    .iter()
-                    .find(|program| Some(&program.program) == self.selected.as_ref());
-                match chosen {
-                    Some(program) => self.render_program(program),
-                    None => notice(
-                        IconName::Radar,
-                        "Nothing left this computer",
-                        format!(
-                            "No program used the network in {} while the collector was \
-                             recording.",
-                            self.period.phrase()
-                        ),
-                    )
-                    .into_any_element(),
-                }
-            }
-        }
-    }
-
-    fn render_program(&self, program: &ProgramUsage) -> AnyElement {
-        let name = format::name(&program.program).to_owned();
-        let header = v_flex()
+    /// A page's title over a line about it.
+    fn page_heading(title: impl IntoElement, about: Option<String>) -> impl IntoElement {
+        v_flex()
             .gap(px(2.))
             .child(
                 div()
                     .text_size(px(22.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(name.clone()),
+                    .child(title),
             )
-            // A stand-in such as `System` has no path to show under its name.
-            .children((name != program.program).then(|| {
+            .children(about.map(|about| {
                 div()
                     .text_size(theme::ROW)
                     .text_color(color(theme::TEXT_MUTED))
-                    .child(program.program.clone())
-            }));
-        let figures = h_flex()
-            .gap(px(12.))
-            .child(stat("Sent", format::size(program.total.sent)))
-            .child(stat("Received", format::size(program.total.received)))
-            .child(stat("Connections", program.total.connections.to_string()))
-            .child(stat("Destinations", program.destinations.len().to_string()));
-        div()
-            .id("details")
-            .size_full()
-            .overflow_y_scrollbar()
-            .child(
-                v_flex()
-                    .p(px(32.))
-                    .gap(px(20.))
-                    .child(header)
-                    .child(figures)
-                    .child(DestinationTable::new(&program.destinations)),
-            )
-            .into_any_element()
+                    .child(about)
+            }))
     }
 }
 
 impl Render for Viewer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = match self.page {
+            Page::Programs => self.render_programs(cx),
+            Page::Destinations => self.render_destinations(cx),
+            Page::New => self.render_new(),
+            Page::Live => self.render_live(),
+            Page::Settings => self.render_settings(cx),
+        };
         v_flex()
             .size_full()
             .bg(color(theme::GROUND))
@@ -540,24 +595,6 @@ impl Render for Viewer {
                 ),
             )
             .child(self.render_toolbar(cx))
-            .child(match self.page {
-                Page::Programs => h_flex()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .items_stretch()
-                    .child(self.render_sidebar(cx))
-                    .child(div().flex_1().min_w(px(0.)).child(self.render_main()))
-                    .into_any_element(),
-                Page::Live => div()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .child(self.render_live())
-                    .into_any_element(),
-                Page::Settings => div()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .child(self.render_settings(cx))
-                    .into_any_element(),
-            })
+            .child(div().flex_1().min_h(px(0.)).child(page))
     }
 }

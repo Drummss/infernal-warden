@@ -14,7 +14,6 @@ use crate::theme::{self, color};
 #[derive(IntoElement, Default)]
 pub struct Segmented {
     tabs: Vec<(SharedString, SharedString, bool, OnClick)>,
-    fill: bool,
 }
 
 impl Segmented {
@@ -33,20 +32,12 @@ impl Segmented {
             .push((id.into(), label.into(), selected, Box::new(on_click)));
         self
     }
-
-    /// Takes the width it is given, shared equally between the tabs.
-    pub fn fill(mut self) -> Self {
-        self.fill = true;
-        self
-    }
 }
 
 impl RenderOnce for Segmented {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let fill = self.fill;
         h_flex()
-            .when(fill, |bar| bar.w_full())
-            .when(!fill, |bar| bar.flex_none())
+            .flex_none()
             .gap(px(2.))
             .p(px(2.))
             .rounded(theme::RADIUS)
@@ -65,7 +56,6 @@ impl RenderOnce for Segmented {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .when(fill, |tab| tab.flex_1())
                             .rounded(theme::RADIUS_SM)
                             .cursor_pointer()
                             .focusable()
@@ -97,21 +87,7 @@ mod tests {
     use crate::ui_test::Ui;
 
     #[test]
-    fn tabs_share_the_width() {
-        let mut ui = Ui::new();
-        let window = ui.preview(280., 60., |_, _| {
-            Segmented::new()
-                .fill()
-                .tab("hour", "1 hour", false, |_, _, _| {})
-                .tab("day", "24 hours", true, |_, _, _| {})
-                .tab("week", "7 days", false, |_, _, _| {})
-                .into_any_element()
-        });
-        ui.assert_snapshot(window.into(), "segmented");
-    }
-
-    #[test]
-    fn tabs_take_only_the_room_they_need_unless_told_to_fill() {
+    fn tabs_take_only_the_room_they_need() {
         let mut ui = Ui::new();
         let window = ui.preview(420., 60., |_, _| {
             h_flex()

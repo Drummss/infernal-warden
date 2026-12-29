@@ -1,0 +1,6 @@
+# The compiler for this repository, the same one Infernal Daemon builds with, since the
+# viewer will use GPUI, which needs 1.100 or later.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

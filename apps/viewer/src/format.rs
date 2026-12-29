@@ -1,0 +1,61 @@
+//! How sizes, programs and ports read in the window.
+
+use std::path::Path;
+
+use infernal_net::Protocol;
+
+/// A byte count in the largest unit that keeps it at one or above.
+pub fn size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let mut value = bytes as f64 / 1024.0;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {}", UNITS[unit])
+}
+
+/// The last part of a program's path, which is all of a stand-in such as `System`.
+pub fn name(program: &str) -> &str {
+    Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(program)
+}
+
+/// A port with its protocol, as `tcp 443`.
+pub fn port(protocol: Protocol, port: u16) -> String {
+    match protocol {
+        Protocol::Tcp => format!("tcp {port}"),
+        Protocol::Udp => format!("udp {port}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_use_the_largest_fitting_unit() {
+        assert_eq!(size(1023), "1023 B");
+        assert_eq!(size(1024), "1.0 KB");
+        assert_eq!(size(5 * 1024 * 1024), "5.0 MB");
+    }
+
+    #[test]
+    fn a_program_is_called_by_its_file_name() {
+        assert_eq!(name(r"C:\Program Files\App\app.exe"), "app.exe");
+        assert_eq!(name("System"), "System");
+        assert_eq!(name("pid 412"), "pid 412");
+    }
+
+    #[test]
+    fn a_port_says_its_protocol() {
+        assert_eq!(port(Protocol::Tcp, 443), "tcp 443");
+        assert_eq!(port(Protocol::Udp, 53), "udp 53");
+    }
+}

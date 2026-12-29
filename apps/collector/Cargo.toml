@@ -1,0 +1,21 @@
+[package]
+name = "infernal-collector"
+description = "Prints the network activity of each program on this computer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "supervisor-collector"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+ctrlc.workspace = true
+infernal-net.workspace = true
+infernal-store.workspace = true
+
+[lints]
+workspace = true

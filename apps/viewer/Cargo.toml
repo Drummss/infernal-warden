@@ -1,0 +1,29 @@
+[package]
+name = "infernal-viewer"
+description = "Shows the history of what each program did on the network"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "supervisor-viewer"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+gpui-kit.workspace = true
+infernal-net.workspace = true
+infernal-store.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+# Renders a headless window to an image for screenshot tests. GPUI picks this renderer
+# only on Linux, but it runs on Windows too, over Vulkan or OpenGL.
+gpui_renderer_wgpu = { version = "=0.3.0", features = ["test-support"] }
+# Reads and writes the screenshots. GPUI builds this already.
+image = { version = "0.25", default-features = false, features = ["png"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

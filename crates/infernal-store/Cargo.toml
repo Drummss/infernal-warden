@@ -1,0 +1,18 @@
+[package]
+name = "infernal-store"
+description = "Keeps the history of what each program did on the network"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+infernal-net.workspace = true
+rusqlite.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

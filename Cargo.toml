@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["apps/*", "crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+infernal-net = { path = "crates/infernal-net" }
+infernal-store = { path = "crates/infernal-store" }
+
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+# Stops the trace session on Ctrl+C: Windows keeps a session whose owner just dies.
+ctrlc = "3"
+# Safe wrappers over Event Tracing for Windows, where the network events come from.
+ferrisetw = "1.2.1"
+# GPUI and its component kit, which the viewer's window is drawn with.
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+# The history. SQLite is built in, so there is nothing to install beside the collector.
+rusqlite = { version = "0.37", features = ["bundled"] }
+tempfile = "3"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
+[workspace.lints.rust]
+# Unsafe code is kept to the Windows process calls, each allowed where it is.
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "warn"
+manual_let_else = "warn"
+semicolon_if_nothing_returned = "warn"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

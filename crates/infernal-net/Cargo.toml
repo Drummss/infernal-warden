@@ -1,0 +1,17 @@
+[package]
+name = "infernal-net"
+description = "Watches which programs send what over the network, from Windows' own event stream"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+ferrisetw.workspace = true
+windows-sys.workspace = true
+
+[lints]
+workspace = true

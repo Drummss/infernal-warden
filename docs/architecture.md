@@ -20,8 +20,10 @@ the viewer shows. They meet at a SQLite database, and for the live view at a nam
 | `crates/infernal-store` | The history: a SQLite database of what each program exchanged with each remote end |
 | `crates/infernal-places` | Tells which country and network an address is in, from databases on this computer |
 | `crates/infernal-install` | Installs the programs, controls the service, manages firewall rules, and reports what is installed |
+| `crates/infernal-update` | A release's manifest, and whether files on this computer are that release |
 | `apps/collector` | `warden-collector`: records as a service or from a terminal, and is the command line |
 | `apps/viewer` | `warden`: the window |
+| `tools/release` | Packs a release's download and manifest. Run by the release build, and never shipped |
 
 ## Recording
 

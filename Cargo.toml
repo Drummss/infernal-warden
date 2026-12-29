@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/*", "crates/*"]
+members = ["apps/*", "crates/*", "tools/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +14,7 @@ infernal-install = { path = "crates/infernal-install" }
 infernal-net = { path = "crates/infernal-net" }
 infernal-places = { path = "crates/infernal-places" }
 infernal-store = { path = "crates/infernal-store" }
+infernal-update = { path = "crates/infernal-update" }
 
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
@@ -26,6 +27,11 @@ maxminddb = "0.35"
 # GPUI and its component kit, which the viewer's window is drawn with.
 gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
 # The history. SQLite is built in, so there is nothing to install beside the collector.
+# The release manifest is JSON.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Hashes a release's files, which its manifest lists.
+sha2 = "0.11"
 rusqlite = { version = "0.37", features = ["bundled"] }
 tempfile = "3"
 # Serves the live feed's named pipe from the collector.
@@ -34,6 +40,8 @@ tokio = { version = "1", features = ["net", "rt", "sync", "io-util", "macros"] }
 tray-icon = { version = "0.29", default-features = false }
 # Runs the collector as a Windows service, and asks Windows about that service.
 windows-service = "0.8"
+# Packs a release's download.
+zip = { version = "9", default-features = false, features = ["deflate"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Services", "Win32_System_Threading"] }
 
 [workspace.lints.rust]

@@ -85,6 +85,21 @@ The project is under the [MIT license](LICENSE-MIT) or the
 [Apache License, Version 2.0](LICENSE-APACHE), at the user's choice. Unless you say
 otherwise, anything you contribute is under both, with no further terms.
 
+## Releases
+
+Every push and pull request runs the checks above on GitHub. Pushing a tag such as
+`v0.2.0` builds that commit, packs it and leaves a draft release, which only the
+maintainer can sign and publish. The tag must be the version in `Cargo.toml`.
+
+To pack what a release would hold from your own build:
+
+```powershell
+cargo build --release --locked
+cargo run --release -p infernal-release -- package
+```
+
+That writes the zip and `manifest.json` in `target\dist`.
+
 ## Things that need a person
 
 Installing, the service, firewall rules and the notification-area icon can't be covered

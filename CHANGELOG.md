@@ -22,4 +22,6 @@ The first version, not yet released.
   starting, stopping and repairing each by itself.
 - An icon in the notification area that the app stays behind when its window is closed.
 - A notice when the databases of places are old or another version is installed.
+- Checks on GitHub for every push, and a draft release built from each version tag: a
+  zip and a manifest that lists it, with an attestation of where they were built.
 - A version on the live feed, and a notice when the collector and the app differ in it.

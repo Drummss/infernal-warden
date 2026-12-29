@@ -46,7 +46,8 @@ pub const CONTACTS: usize = 500;
 /// How long to wait for the other side to finish with the database.
 const BUSY: Duration = Duration::from_secs(5);
 
-const VERSION: i64 = 2;
+/// The version of the database's layout, which goes up when it changes.
+pub const VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE program (

@@ -67,6 +67,25 @@ That makes two programs in `target\release`:
 - `warden.exe`, the window.
 - `warden-collector.exe`, which records.
 
+### Verifying a download
+
+A release is a zip and a `manifest.json` that lists the zip and each program in it with
+its size and SHA-256. Both are built by GitHub from the tagged commit, with an
+attestation that says so, which the [GitHub CLI](https://cli.github.com) checks:
+
+```powershell
+gh attestation verify infernal-warden-0.1.0-windows-x64.zip --repo Drummss/infernal-warden
+```
+
+To compare a file with the manifest by hand:
+
+```powershell
+Get-FileHash infernal-warden-0.1.0-windows-x64.zip -Algorithm SHA256
+```
+
+The programs aren't signed with a certificate, so Windows may warn the first time one
+runs.
+
 ## Installing
 
 Run `warden.exe` with the collector beside it, open **Settings** and press **Install**.

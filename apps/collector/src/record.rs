@@ -10,7 +10,10 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use infernal_net::{Action, Capture, Event, Launch, Protocol, Traffic};
+use infernal_net::{
+    Action, Capture, Event, Launch, Protocol, Traffic,
+    live::{self, Activity},
+};
 use infernal_store::{Batch, Store};
 
 use crate::{here::Here, summary};
@@ -19,6 +22,8 @@ use crate::{here::Here, summary};
 const TICK: Duration = Duration::from_millis(200);
 /// How often what was gathered is written to the history.
 const WRITE_EVERY: Duration = Duration::from_secs(5);
+/// How often what just happened is sent to whoever is watching.
+const LIVE_EVERY: Duration = Duration::from_secs(1);
 /// How often old history is made smaller.
 const PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
 
@@ -53,12 +58,24 @@ pub fn record(options: &Options, stopped: &Receiver<()>) -> Result<()> {
     let mut batch = Batch::default();
     let mut written = Instant::now();
     let mut pruned = Instant::now();
+    // Recording goes on without the feed, which another collector may already serve.
+    let feed = live::serve()
+        .inspect_err(|error| eprintln!("No live feed: {error:#}"))
+        .ok();
+    let mut happening = Happening::default();
+    let mut sent = Instant::now();
     while matches!(stopped.try_recv(), Err(mpsc::TryRecvError::Empty))
         && deadline.is_none_or(|at| Instant::now() < at)
     {
         if written.elapsed() >= WRITE_EVERY {
             write(&mut store, &mut batch)?;
             written = Instant::now();
+        }
+        if sent.elapsed() >= LIVE_EVERY {
+            if let Some(feed) = &feed {
+                feed.send(&happening.take(&names));
+            }
+            sent = Instant::now();
         }
         if pruned.elapsed() >= PRUNE_EVERY {
             store
@@ -102,6 +119,9 @@ pub fn record(options: &Options, stopped: &Receiver<()>) -> Result<()> {
                     );
                 }
                 batch.record(program, &traffic);
+                if feed.as_ref().is_some_and(|feed| feed.watchers() > 0) {
+                    happening.add(program, &traffic);
+                }
             }
         }
     }
@@ -113,6 +133,60 @@ pub fn record(options: &Options, stopped: &Receiver<()>) -> Result<()> {
         println!("\n{}", summary::render(&store.report(started)?));
     }
     Ok(())
+}
+
+/// What happened since the live feed was last sent, added up for each program and
+/// remote end.
+#[derive(Default)]
+struct Happening {
+    flows: HashMap<Flow, Counts>,
+}
+
+/// A program's path, and the remote end's address, protocol and port.
+type Flow = (String, IpAddr, Protocol, u16);
+/// Bytes sent, bytes received and connections opened.
+type Counts = (u64, u64, u64);
+
+impl Happening {
+    fn add(&mut self, program: &str, traffic: &Traffic) {
+        let (sent, received, connections) = self
+            .flows
+            .entry((
+                program.to_owned(),
+                traffic.remote.ip(),
+                traffic.protocol,
+                traffic.remote.port(),
+            ))
+            .or_default();
+        match traffic.action {
+            Action::Connected | Action::Accepted => *connections += 1,
+            Action::Sent => *sent += traffic.bytes,
+            Action::Received => *received += traffic.bytes,
+        }
+    }
+
+    /// Empties this into the feed's activities, with addresses called by their `names`.
+    fn take(&mut self, names: &HashMap<IpAddr, String>) -> Vec<Activity> {
+        let at = SystemTime::now();
+        self.flows
+            .drain()
+            .map(
+                |((program, address, protocol, port), (sent, received, connections))| Activity {
+                    at,
+                    program,
+                    destination: match names.get(&address) {
+                        Some(name) => name.clone(),
+                        None => address.to_string(),
+                    },
+                    protocol,
+                    port,
+                    sent,
+                    received,
+                    connections,
+                },
+            )
+            .collect()
+    }
 }
 
 /// Moves what `batch` holds into the history.
@@ -167,5 +241,40 @@ impl Programs {
                 .map(|path| path.to_string_lossy().into_owned())
                 .unwrap_or_else(|| format!("pid {pid}")),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn traffic(action: Action, remote: &str, bytes: u64) -> Traffic {
+        Traffic {
+            at: SystemTime::now(),
+            pid: 1,
+            protocol: Protocol::Tcp,
+            action,
+            local: "192.168.1.2:50000".parse().unwrap(),
+            remote: remote.parse().unwrap(),
+            bytes,
+        }
+    }
+
+    #[test]
+    fn what_happens_is_added_up_until_it_is_sent() {
+        let mut happening = Happening::default();
+        happening.add("app", &traffic(Action::Connected, "1.1.1.1:443", 0));
+        happening.add("app", &traffic(Action::Sent, "1.1.1.1:443", 100));
+        happening.add("app", &traffic(Action::Sent, "1.1.1.1:443", 50));
+        happening.add("app", &traffic(Action::Received, "1.1.1.1:443", 7));
+        let names = HashMap::from([("1.1.1.1".parse().unwrap(), String::from("one.example"))]);
+        let sent = happening.take(&names);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].destination, "one.example");
+        assert_eq!(
+            (sent[0].sent, sent[0].received, sent[0].connections),
+            (150, 7, 1)
+        );
+        assert!(happening.take(&names).is_empty());
     }
 }

@@ -7,6 +7,7 @@
 //! component at the bottom, with a screenshot through [`crate::ui_test::Ui`].
 
 mod card;
+mod chart;
 mod component_card;
 mod destinations;
 mod icon;
@@ -17,6 +18,7 @@ mod segmented;
 use gpui_kit::{App, BoxShadow, ClickEvent, Window, point, px};
 
 pub use card::{card, pill, stat};
+pub use chart::{TrafficChart, chart_key};
 pub use component_card::ComponentCard;
 pub use destinations::DestinationTable;
 pub use icon::icon;

@@ -24,6 +24,8 @@ gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre
 # The history. SQLite is built in, so there is nothing to install beside the collector.
 rusqlite = { version = "0.37", features = ["bundled"] }
 tempfile = "3"
+# Serves the live feed's named pipe from the collector.
+tokio = { version = "1", features = ["net", "rt", "sync", "io-util", "macros"] }
 # Runs the collector as a Windows service, and asks Windows about that service.
 windows-service = "0.8"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }

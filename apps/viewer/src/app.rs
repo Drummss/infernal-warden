@@ -4,11 +4,13 @@
 //! The history is read again every few seconds, off the window's thread, so what the
 //! collector records while the window is open shows without asking.
 
+mod live_page;
 mod settings_page;
 #[cfg(test)]
 pub(crate) mod tests;
 
 use std::{
+    rc::Rc,
     sync::Arc,
     time::{Duration, SystemTime},
 };
@@ -22,12 +24,14 @@ use gpui_kit::{
     div, px, relative,
 };
 use infernal_install::{Component, ServiceState, setup::Action};
+use infernal_net::live::Activity;
 use infernal_store::ProgramUsage;
 
 use crate::{
     components::{DestinationTable, ProgramRow, Segmented, icon, notice, stat},
     format,
     history::History,
+    live::Live,
     setup::{Components, Setup},
     theme::{self, color},
 };
@@ -38,20 +42,27 @@ const REFRESH: Duration = Duration::from_secs(5);
 /// How often what is installed, and how the service is doing, is asked again.
 const SETUP_REFRESH: Duration = Duration::from_secs(3);
 
+/// How often the live feed is asked what arrived.
+const LIVE_REFRESH: Duration = Duration::from_millis(500);
+/// How far back the Live page looks.
+const LIVE_WINDOW: Duration = Duration::from_secs(60);
+
 /// What the window shows under its toolbar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Programs,
+    Live,
     Settings,
 }
 
 impl Page {
-    const ALL: [Page; 2] = [Page::Programs, Page::Settings];
+    const ALL: [Page; 3] = [Page::Programs, Page::Live, Page::Settings];
 
     /// Its tab's id.
     fn id(self) -> &'static str {
         match self {
             Page::Programs => "page-programs",
+            Page::Live => "page-live",
             Page::Settings => "page-settings",
         }
     }
@@ -59,6 +70,7 @@ impl Page {
     fn label(self) -> &'static str {
         match self {
             Page::Programs => "Programs",
+            Page::Live => "Live",
             Page::Settings => "Settings",
         }
     }
@@ -141,10 +153,22 @@ pub struct Viewer {
     changing: Option<Task<()>>,
     /// Why the last change failed.
     change_problem: Option<String>,
+    live: Rc<dyn Live>,
+    /// Whether a collector is serving the live feed.
+    live_connected: bool,
+    /// What the feed brought in the last [`LIVE_WINDOW`], oldest first.
+    recent: Vec<Activity>,
+    /// Asks the feed what arrived, every [`LIVE_REFRESH`].
+    _watch_live: Task<()>,
 }
 
 impl Viewer {
-    pub fn new(history: Arc<dyn History>, setup: Arc<dyn Setup>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        history: Arc<dyn History>,
+        setup: Arc<dyn Setup>,
+        live: Rc<dyn Live>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             history,
             period: Period::Day,
@@ -157,6 +181,38 @@ impl Viewer {
             watch_setup: Self::watch_setup(cx),
             changing: None,
             change_problem: None,
+            live,
+            live_connected: false,
+            recent: Vec::new(),
+            _watch_live: Self::watch_live(cx),
+        }
+    }
+
+    fn watch_live(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                if this.update(cx, |this, cx| this.take_live(cx)).is_err() {
+                    break;
+                }
+                cx.background_executor().timer(LIVE_REFRESH).await;
+            }
+        })
+    }
+
+    /// Adds what the feed brought and drops what has left the last minute.
+    fn take_live(&mut self, cx: &mut Context<Self>) {
+        let arrived = self.live.take();
+        let oldest = self.live.now() - LIVE_WINDOW;
+        let before = self.recent.len();
+        self.recent.retain(|activity| activity.at > oldest);
+        let changed = before != self.recent.len()
+            || !arrived.activity.is_empty()
+            || arrived.connected != self.live_connected;
+        self.recent.extend(arrived.activity);
+        self.live_connected = arrived.connected;
+        // The Live page's chart moves with the clock even when nothing arrives.
+        if changed || self.page == Page::Live {
+            cx.notify();
         }
     }
 
@@ -233,6 +289,8 @@ impl Viewer {
             );
         }
         let recording = match &self.components {
+            // A collector serving the feed is recording, however it was started.
+            _ if self.live_connected => Some((theme::SUCCESS, "Recording")),
             Some(Ok(components)) => match components.service {
                 ServiceState::Running => Some((theme::SUCCESS, "Recording")),
                 ServiceState::Missing => Some((theme::WARNING, "Collector not installed")),
@@ -489,6 +547,11 @@ impl Render for Viewer {
                     .items_stretch()
                     .child(self.render_sidebar(cx))
                     .child(div().flex_1().min_w(px(0.)).child(self.render_main()))
+                    .into_any_element(),
+                Page::Live => div()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .child(self.render_live())
                     .into_any_element(),
                 Page::Settings => div()
                     .flex_1()

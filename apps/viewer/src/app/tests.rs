@@ -26,7 +26,7 @@ pub(crate) fn open_with(
     setup: Arc<setup::Fixture>,
 ) -> (AnyWindowHandle, Entity<Viewer>) {
     ui.open_view(1100., 640., move |_, cx| {
-        cx.new(|cx| Viewer::new(history, setup, cx))
+        cx.new(|cx| Viewer::new(history, setup, crate::live::fixture::Fixture::new(), cx))
     })
 }
 

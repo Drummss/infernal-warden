@@ -79,6 +79,12 @@ with their ports, sizes and connections. It reads the history again every five s
 what the collector records while it is open shows by itself. A path after the command,
 as in `cargo run -p infernal-viewer -- target\check.db`, opens another database.
 
+The Live page shows what is happening now: the collector serves a feed on a named pipe,
+`\\.\pipe\infernal-supervisor-live`, with what each program exchanged in each second, and
+the window follows it while open. Like the history, anyone signed in to this computer may
+read it, and it only goes one way. The light in the toolbar is green while a collector is
+serving the feed, however it was started.
+
 The window is built with GPUI through `gpui-kit`, in the same way as the Infernal Daemon
 desktop app. `src/app.rs` owns the state; the pieces in `src/components/` keep none and
 end with tests that draw them. Those tests compare what they draw with the screenshots in

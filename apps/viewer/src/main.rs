@@ -10,6 +10,7 @@ mod assets;
 mod components;
 mod format;
 mod history;
+mod live;
 mod setup;
 mod theme;
 #[cfg(test)]
@@ -40,7 +41,7 @@ fn main() {
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, |_, cx| {
-                cx.new(|cx| Viewer::new(history, setup, cx))
+                cx.new(|cx| Viewer::new(history, setup, std::rc::Rc::new(live::Local::new()), cx))
             })
             .detach_and_log_err(cx);
             cx.activate(true);

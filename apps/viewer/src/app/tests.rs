@@ -376,3 +376,67 @@ fn a_program_shows_who_made_it_once_that_is_known() {
     click(&mut ui, window, ("program", 1usize));
     ui.assert_snapshot(window, "viewer_unsigned");
 }
+
+fn open_blocking(
+    ui: &mut Ui,
+    firewall: Arc<crate::firewall::fixture::Fixture>,
+) -> (AnyWindowHandle, Entity<Viewer>) {
+    let history = Fixture::of(fixture::day());
+    // Tall enough for Settings to show the blocked programs under everything else.
+    let opened = ui.open_view(1180., 1000., move |window, cx| {
+        cx.new(|cx| {
+            Viewer::new(
+                history,
+                setup::Fixture::new(setup::running()),
+                crate::live::fixture::Fixture::new(),
+                window,
+                cx,
+            )
+            .blocking(firewall, cx)
+        })
+    });
+    ui.settle(opened.0);
+    opened
+}
+
+#[test]
+fn a_program_is_blocked_and_let_back_on_from_its_details() {
+    let mut ui = Ui::new();
+    let firewall = crate::firewall::fixture::Fixture::new(&[]);
+    let (window, view) = open_blocking(&mut ui, firewall.clone());
+    let blocked = |ui: &mut Ui| ui.cx.update(|cx| view.read(cx).blocked.clone());
+    assert!(blocked(&mut ui).is_empty());
+
+    click(&mut ui, window, "block");
+    assert_eq!(blocked(&mut ui), [FIREFOX]);
+    ui.assert_snapshot(window, "viewer_blocked");
+
+    // Settings lists it, with a way back.
+    click(&mut ui, window, "page-settings");
+    ui.assert_snapshot(window, "settings_blocked");
+    click(&mut ui, window, "unblock-0");
+    assert!(blocked(&mut ui).is_empty());
+}
+
+#[test]
+fn a_block_that_fails_says_why() {
+    let mut ui = Ui::new();
+    let firewall = crate::firewall::fixture::Fixture::new(&[]);
+    firewall.fail("Windows didn't give administrator rights, so nothing was changed");
+    let (window, view) = open_blocking(&mut ui, firewall);
+    click(&mut ui, window, "block");
+    assert!(ui.cx.update(|cx| view.read(cx).blocked.is_empty()));
+    assert!(ui.cx.update(|cx| view.read(cx).block_problem.is_some()));
+    ui.assert_snapshot(window, "viewer_block_failed");
+}
+
+#[test]
+fn what_has_no_file_of_its_own_has_no_block_button() {
+    let mut ui = Ui::new();
+    let firewall = crate::firewall::fixture::Fixture::new(&[]);
+    let (window, _) = open_blocking(&mut ui, firewall);
+    assert!(shows(&mut ui, window, "block"));
+    // `System` is the third program.
+    click(&mut ui, window, ("program", 2usize));
+    assert!(!shows(&mut ui, window, "block"));
+}

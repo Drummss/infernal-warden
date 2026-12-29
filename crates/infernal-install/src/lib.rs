@@ -6,6 +6,8 @@
 //! without those rights can swap the program the service runs. Either one installed puts
 //! an entry in Settings > Apps.
 //!
+//! [`firewall`] keeps chosen programs off the network with Windows Firewall rules.
+//!
 //! Reading what is installed ([`status`]) needs no rights. Changing it ([`setup::run`])
 //! needs administrator rights, which [`elevate`] asks Windows for.
 
@@ -13,6 +15,8 @@
 mod elevation;
 #[cfg(windows)]
 mod files;
+#[cfg(windows)]
+pub mod firewall;
 #[cfg(windows)]
 pub mod service;
 #[cfg(windows)]

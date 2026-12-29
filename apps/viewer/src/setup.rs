@@ -102,22 +102,16 @@ impl Setup for Local {
 
         use anyhow::{Context as _, bail};
 
-        let exe = std::env::current_exe().context("finding this program")?;
-        let installed = infernal_install::Layout::machine()?.exe(Component::Collector);
         // The collector beside this copy is the one to install. Any other change goes
         // through whichever collector there is.
-        let beside = beside(&exe).filter(|collector| collector.is_file());
-        let collector = match (action, beside) {
-            (Action::Install, Some(beside)) => beside,
-            (Action::Install, None) => {
-                bail!("The collector's program isn't beside this copy to install from")
+        let collector = if action == Action::Install {
+            let exe = std::env::current_exe().context("finding this program")?;
+            match beside(&exe).filter(|collector| collector.is_file()) {
+                Some(beside) => beside,
+                None => bail!("The collector's program isn't beside this copy to install from"),
             }
-            (_, beside) if installed.is_file() => {
-                let _ = beside;
-                installed
-            }
-            (_, Some(beside)) => beside,
-            (_, None) => bail!("The collector isn't installed"),
+        } else {
+            collector()?
         };
         let mut command = std::process::Command::new(&collector);
         command.arg("setup").arg(action.id());
@@ -142,6 +136,23 @@ impl Setup for Local {
 
     fn change(&self, _: Action, _: Option<Component>) -> Result<()> {
         anyhow::bail!("The supervisor installs only on Windows")
+    }
+}
+
+/// The collector's program to run commands through: the installed one, or else the one
+/// beside this copy of the viewer.
+#[cfg(windows)]
+pub fn collector() -> Result<PathBuf> {
+    use anyhow::Context as _;
+
+    let installed = infernal_install::Layout::machine()?.exe(Component::Collector);
+    if installed.is_file() {
+        return Ok(installed);
+    }
+    let exe = std::env::current_exe().context("finding this program")?;
+    match beside(&exe).filter(|collector| collector.is_file()) {
+        Some(beside) => Ok(beside),
+        None => anyhow::bail!("The collector isn't installed"),
     }
 }
 

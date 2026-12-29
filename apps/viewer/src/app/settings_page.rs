@@ -82,7 +82,8 @@ impl Viewer {
                     .children(problem)
                     .child(self.collector_card(components, busy, cx))
                     .child(self.viewer_card(components, busy, cx))
-                    .child(history_card(components)),
+                    .child(history_card(components))
+                    .children(self.blocked_card(cx)),
             )
             .into_any_element()
     }
@@ -184,6 +185,38 @@ impl Viewer {
             );
         }
         self.action(card, component, Action::Uninstall, "Uninstall", false, cx)
+    }
+
+    /// The programs kept off the network, each with a button to let it back on. Nothing
+    /// while none is blocked.
+    fn blocked_card(&self, cx: &mut Context<Self>) -> Option<ComponentCard> {
+        if self.blocked.is_empty() {
+            return None;
+        }
+        let mut card = ComponentCard::new(
+            IconName::Radar,
+            "Blocked programs",
+            "Kept off the network by Windows Firewall rules, which stay when the supervisor \
+             is uninstalled.",
+        )
+        .busy(self.block_changing);
+        for (index, path) in self.blocked.iter().enumerate() {
+            let program = path.clone();
+            card = card
+                .detail(format::name(path).to_owned(), path.clone())
+                .action(
+                    format!("unblock-{index}"),
+                    format!("Unblock {}", format::name(path)),
+                    false,
+                    cx.listener(move |this, _, _, cx| {
+                        this.read_blocked(Some((program.clone(), false)), cx);
+                    }),
+                );
+        }
+        if let Some(why) = &self.block_problem {
+            card = card.note(why.clone());
+        }
+        Some(card)
     }
 
     /// The Install button, or why there is none.

@@ -9,6 +9,7 @@ mod alerts;
 mod app;
 mod assets;
 mod components;
+mod firewall;
 mod format;
 mod history;
 mod identity;
@@ -53,6 +54,7 @@ fn main() {
                     )
                     .alerting(std::rc::Rc::new(alerts::Local))
                     .identifying(Arc::new(identity::Local))
+                    .blocking(Arc::new(firewall::Local), cx)
                 })
             })
             .detach_and_log_err(cx);

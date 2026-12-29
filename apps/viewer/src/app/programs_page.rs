@@ -3,14 +3,19 @@
 
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    component::{h_flex, scroll::ScrollableElement as _, v_flex},
-    div, px,
+    component::{
+        Disableable as _, Sizable as _, button::Button, h_flex, scroll::ScrollableElement as _,
+        v_flex,
+    },
+    div,
+    prelude::FluentBuilder as _,
+    px,
 };
 use infernal_store::ProgramUsage;
 
 use super::Viewer;
 use crate::{
-    components::{DestinationTable, ProgramRow, TrafficChart, card, chart_key, stat},
+    components::{DestinationTable, ProgramRow, TrafficChart, card, chart_key, pill, stat},
     format,
     theme::{self, color},
 };
@@ -53,13 +58,13 @@ impl Viewer {
             .items_stretch()
             .child(self.render_list("programs", "Programs", rows))
             .child(div().flex_1().min_w(px(0.)).child(match chosen {
-                Some(program) => self.render_program(program),
+                Some(program) => self.render_program(program, cx),
                 None => self.nothing_listed(&query),
             }))
             .into_any_element()
     }
 
-    fn render_program(&self, program: &ProgramUsage) -> AnyElement {
+    fn render_program(&self, program: &ProgramUsage, cx: &mut Context<Self>) -> AnyElement {
         let name = format::name(&program.program).to_owned();
         // A stand-in such as `System` has no path to show under its name.
         let path = (name != program.program).then(|| program.program.clone());
@@ -76,6 +81,43 @@ impl Viewer {
                     .text_color(color(shade))
                     .child(identity.line())
             });
+        // A service host shares its file with every other, so blocking one would block
+        // them all; a stand-in has no file to block.
+        let blockable = format::file(&program.program)
+            .filter(|file| *file == program.program && self.firewall.is_some());
+        let block = blockable.map(|file| {
+            let blocked = self.is_blocked(file);
+            let path = file.to_owned();
+            h_flex()
+                .flex_none()
+                .gap(px(10.))
+                .when(blocked, |row| {
+                    row.child(pill("Blocked").text_color(color(theme::WARNING)))
+                })
+                .child(
+                    Button::new("block")
+                        .label(if blocked { "Unblock" } else { "Block" })
+                        .small()
+                        .h(theme::COMPACT)
+                        .px(px(12.))
+                        .text_size(theme::ROW)
+                        .disabled(self.block_changing)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.read_blocked(Some((path.clone(), !blocked)), cx);
+                        })),
+                )
+        });
+        let block_problem = self.block_problem.clone().map(|why| {
+            card()
+                .id("block-problem")
+                .px(px(16.))
+                .py(px(12.))
+                .border_color(color(theme::DANGER_BORDER))
+                .bg(color(theme::DANGER_SURFACE))
+                .text_size(theme::ROW)
+                .text_color(color(theme::REMOVED))
+                .child(why)
+        });
         let figures = h_flex()
             .gap(px(12.))
             .child(stat("Sent", format::size(program.total.sent)))
@@ -108,11 +150,20 @@ impl Viewer {
                     .p(px(32.))
                     .gap(px(20.))
                     .child(
-                        v_flex()
-                            .gap(px(6.))
-                            .child(Self::page_heading(name, path))
-                            .children(identity),
+                        h_flex()
+                            .items_start()
+                            .justify_between()
+                            .gap(px(16.))
+                            .child(
+                                v_flex()
+                                    .min_w(px(0.))
+                                    .gap(px(6.))
+                                    .child(Self::page_heading(name, path))
+                                    .children(identity),
+                            )
+                            .children(block),
                     )
+                    .children(block_problem)
                     .child(figures)
                     .child(chart)
                     .child(DestinationTable::new(&program.destinations)),

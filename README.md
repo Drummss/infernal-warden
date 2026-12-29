@@ -41,6 +41,22 @@ and the install is listed in Settings > Apps. The same changes can be made from 
 to change only one. Uninstalling leaves the history. If the service stops by itself,
 `collector.log` beside the history says why.
 
+## Blocking a program
+
+The Programs page has a Block button for the chosen program, and Settings lists what is
+blocked. Blocking adds two Windows Firewall rules for the program's path, one for each
+direction, in a group called Infernal Supervisor, so Windows does the blocking whether or
+not anything of the supervisor is running, and the rules show in Windows' own firewall
+console. Windows asks for administrator rights each time. From a terminal:
+
+```powershell
+.\target\debug\supervisor-collector.exe block "C:\Tools\updater.exe"
+```
+
+`unblock` removes the rules and `blocked` lists the programs that have them. A service
+host can't be blocked from the window, since every copy of `svchost.exe` shares one path.
+Uninstalling leaves the rules in place.
+
 ## Recording by hand
 
 The collector also records from a terminal without being installed. Starting a trace

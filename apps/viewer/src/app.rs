@@ -40,6 +40,7 @@ use infernal_net::live::Activity;
 use crate::{
     alerts::Alerts,
     components::{ProgramRow, Segmented, icon, notice},
+    firewall::{self, Firewall},
     history::{History, Read},
     identity::{self, Identities, Identity},
     live::Live,
@@ -211,6 +212,16 @@ pub struct Viewer {
     identified: HashMap<String, Option<Identity>>,
     /// The asking under way.
     identifying: Option<Task<()>>,
+    /// Blocks programs, and tells which are blocked.
+    firewall: Option<Arc<dyn Firewall>>,
+    /// The paths of the blocked programs, once read.
+    blocked: Vec<String>,
+    /// The reading of what is blocked, or the change to it, under way.
+    blocking: Option<Task<()>>,
+    /// Whether what is under way is a change, which Windows asks about first.
+    block_changing: bool,
+    /// Why the last change to what is blocked failed.
+    block_problem: Option<String>,
 }
 
 impl Viewer {
@@ -252,7 +263,63 @@ impl Viewer {
             identities: None,
             identified: HashMap::new(),
             identifying: None,
+            firewall: None,
+            blocked: Vec::new(),
+            blocking: None,
+            block_changing: false,
+            block_problem: None,
         }
+    }
+
+    /// Offers to block programs through `firewall`, and shows which are blocked.
+    pub fn blocking(mut self, firewall: Arc<dyn Firewall>, cx: &mut Context<Self>) -> Self {
+        self.firewall = Some(firewall);
+        self.read_blocked(None, cx);
+        self
+    }
+
+    /// Reads what is blocked, after making `change` if there is one: a program's path and
+    /// whether to block it. Windows asks for administrator rights before a change.
+    fn read_blocked(&mut self, change: Option<(String, bool)>, cx: &mut Context<Self>) {
+        let Some(firewall) = self.firewall.clone() else {
+            return;
+        };
+        if self.block_changing {
+            return;
+        }
+        if change.is_some() {
+            self.block_problem = None;
+            self.block_changing = true;
+        }
+        self.blocking = Some(cx.spawn(async move |this, cx| {
+            let (changed, blocked) = cx
+                .background_executor()
+                .spawn(async move {
+                    let changed = match change {
+                        Some((path, blocked)) => firewall.set(&path, blocked),
+                        None => Ok(()),
+                    };
+                    (changed, firewall.blocked())
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.blocking = None;
+                this.block_changing = false;
+                if let Err(error) = changed {
+                    this.block_problem = Some(format!("{error:#}"));
+                }
+                if let Ok(blocked) = blocked {
+                    this.blocked = blocked;
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Whether the program at `file` is blocked.
+    fn is_blocked(&self, file: &str) -> bool {
+        self.blocked.iter().any(|path| firewall::same(path, file))
     }
 
     /// Shows who made each program, as `identities` tells it.

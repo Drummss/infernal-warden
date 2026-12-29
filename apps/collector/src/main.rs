@@ -81,6 +81,23 @@ mod windows {
             #[arg(long, hide = true)]
             report: Option<PathBuf>,
         },
+        /// Keep a program off the network with Windows Firewall rules. Asks for
+        /// administrator rights.
+        Block {
+            /// The program's full path.
+            program: PathBuf,
+            #[arg(long, hide = true)]
+            report: Option<PathBuf>,
+        },
+        /// Remove the rules `block` made for a program. Asks for administrator rights.
+        Unblock {
+            /// The program's full path.
+            program: PathBuf,
+            #[arg(long, hide = true)]
+            report: Option<PathBuf>,
+        },
+        /// Print the programs kept off the network.
+        Blocked,
         /// Record as the Windows service. Only Windows starts this.
         #[command(hide = true)]
         Service,
@@ -163,20 +180,49 @@ mod windows {
                 action,
                 component,
                 report,
-            } => {
-                let result = change(action.action(), component.map(Part::component));
-                // One line, for the viewer to show as it is.
-                if let Err(error) = result {
-                    let why = format!("{error:#}");
-                    if let Some(report) = report {
-                        let _ = std::fs::write(report, &why);
-                    }
-                    eprintln!("{why}");
-                    std::process::exit(1);
+            } => finish(
+                change(action.action(), component.map(Part::component)),
+                report,
+            ),
+            Command::Block { program, report } => finish(block(&program, true), report),
+            Command::Unblock { program, report } => finish(block(&program, false), report),
+            Command::Blocked => {
+                for program in infernal_install::firewall::blocked()? {
+                    println!("{program}");
                 }
                 Ok(())
             }
             Command::Service => service::run(),
+        }
+    }
+
+    /// Ends a command that changes the computer: a failure is one line, for the viewer to
+    /// show as it is, also written to `report` for the program that started this one.
+    fn finish(result: Result<()>, report: Option<PathBuf>) -> Result<()> {
+        if let Err(error) = result {
+            let why = format!("{error:#}");
+            if let Some(report) = report {
+                let _ = std::fs::write(report, &why);
+            }
+            eprintln!("{why}");
+            std::process::exit(1);
+        }
+        Ok(())
+    }
+
+    /// Blocks or unblocks `program`, as administrator: this process if it is one, or else
+    /// a copy of it that Windows is asked to run as one.
+    fn block(program: &std::path::Path, blocked: bool) -> Result<()> {
+        if !infernal_install::is_elevated() {
+            let exe = std::env::current_exe().context("finding this program")?;
+            let program = program.to_string_lossy();
+            let command = if blocked { "block" } else { "unblock" };
+            return infernal_install::elevate(&exe, &[command, &program]);
+        }
+        if blocked {
+            infernal_install::firewall::block(program)
+        } else {
+            infernal_install::firewall::unblock(program)
         }
     }
 

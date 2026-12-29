@@ -58,6 +58,9 @@ end with tests that draw them. Those tests compare what they draw with the scree
 before it is kept; `UPDATE_SNAPSHOTS=1` replaces the screenshots of a view that changed on
 purpose, and a mismatch writes what was drawn and a diff under `target/ui-snapshots/`.
 
+The executable's icon is `apps/viewer/assets/supervisor.ico`, drawn from
+`supervisor-icon.svg` beside it at each size Windows asks for, and linked in by `build.rs`.
+
 ## Checking a change
 
 ```powershell

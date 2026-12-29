@@ -12,7 +12,7 @@ use gpui_kit::{
     component::{h_flex, scroll::ScrollableElement as _, v_flex},
     div, px,
 };
-use infernal_net::live::Activity;
+use infernal_net::live::{Activity, Behind};
 use infernal_store::Totals;
 
 use super::{LIVE_WINDOW, Viewer};
@@ -27,6 +27,26 @@ const ROWS: usize = 100;
 
 impl Viewer {
     pub(super) fn render_live(&self) -> AnyElement {
+        if let Some(behind) = self.live_behind {
+            return notice(
+                IconName::Radar,
+                match behind {
+                    Behind::Collector => "The collector is older than this app",
+                    Behind::Reader => "The collector is newer than this app",
+                },
+                match behind {
+                    Behind::Collector => {
+                        "It is recording, and sends what is happening now in a form this app \
+                         no longer reads. Settings can replace it with this version."
+                    }
+                    Behind::Reader => {
+                        "It is recording, and sends what is happening now in a form this app \
+                         doesn't read yet. Updating this app brings Live back."
+                    }
+                },
+            )
+            .into_any_element();
+        }
         if !self.live_connected && self.recent.is_empty() {
             return notice(
                 IconName::Radar,

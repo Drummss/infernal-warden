@@ -1,4 +1,5 @@
-//! The strip under the toolbar that says when something wants updating: the databases of
+//! The strip under the toolbar that says when something wants updating: the collector or
+//! this app when one's live feed is a version the other doesn't read, the databases of
 //! places once they are older than what DB-IP has published since, and the installed
 //! programs when this copy is another version. Each has a button that does it, or leads
 //! to where it is done, and can be dismissed until the window is opened again.
@@ -16,6 +17,7 @@ use gpui_kit::{
     div, px,
 };
 use infernal_install::Component;
+use infernal_net::live::Behind;
 
 use super::{Page, Viewer};
 use crate::{
@@ -30,6 +32,8 @@ const STALE: Duration = Duration::from_secs(35 * 24 * 60 * 60);
 /// Something that wants updating.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Advice {
+    /// The collector's live feed is a version this app doesn't read.
+    Feed,
     /// The databases of places are old.
     Places,
     /// What is installed is another version than this copy.
@@ -67,7 +71,22 @@ impl Viewer {
                 )
             })
         };
-        [programs(), places()]
+        let feed = || {
+            Some((
+                Advice::Feed,
+                String::from(match self.live_behind? {
+                    Behind::Collector => {
+                        "The collector that is running is older than this app, so Live shows \
+                         nothing. Settings can replace it."
+                    }
+                    Behind::Reader => {
+                        "The collector that is running is newer than this app, so Live shows \
+                         nothing. This app wants updating to match."
+                    }
+                }),
+            ))
+        };
+        [feed(), programs(), places()]
             .into_iter()
             .flatten()
             .find(|(advice, _)| !self.dismissed.contains(advice))
@@ -88,7 +107,7 @@ impl Viewer {
                 })
                 .disabled(self.places_fetching)
                 .on_click(cx.listener(|this, _, _, cx| this.read_places(true, cx))),
-            Advice::Programs => Button::new("advice-act")
+            Advice::Feed | Advice::Programs => Button::new("advice-act")
                 .label("Open Settings")
                 .on_click(cx.listener(|this, _, _, cx| this.set_page(Page::Settings, cx))),
         };

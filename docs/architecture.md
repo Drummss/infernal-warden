@@ -57,6 +57,10 @@ The collector serves a one-way named pipe, `\\.\pipe\infernal-warden-live`, with
 what each program exchanged in each second, as tab-separated lines. The viewer follows it
 while its window is open. It accepts no input and refuses remote clients.
 
+The first line each reader gets names the feed's version, `live::VERSION`, which goes up
+whenever an older reader would misread the lines. A viewer that meets another version
+shows nothing from the feed and says whether the collector or the app is the older one.
+
 ## The viewer
 
 The window is built with GPUI through `gpui-kit`.

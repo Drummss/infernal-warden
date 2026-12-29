@@ -5,6 +5,10 @@
 //! [`follow`]s it. The pipe only goes one way, and anyone signed in to this computer may
 //! read it, as they may read the history. Nothing is kept for a reader that isn't
 //! connected: the history is where the past is.
+//!
+//! The first line a reader gets is a [`greeting`] with the feed's [`VERSION`]. A reader
+//! shows nothing from a feed of another version, which it might misread, and says which
+//! of the two is [`Behind`].
 
 #[cfg(windows)]
 mod client;
@@ -22,6 +26,41 @@ use crate::Protocol;
 
 /// The pipe's name.
 pub const PIPE: &str = r"\\.\pipe\infernal-warden-live";
+
+/// The version of what the feed's lines hold, which goes up whenever a reader of the
+/// version before would misread them.
+pub const VERSION: u32 = 1;
+
+/// What a greeting starts with.
+const GREETING: &str = "infernal-warden-live";
+
+/// Which end of a feed is the older, when the two are of different versions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Behind {
+    /// The collector serves an older feed than the reader understands.
+    Collector,
+    /// The collector serves a newer feed than the reader understands.
+    Reader,
+}
+
+/// The line a feed of `version` starts with, without its line end.
+fn greeting(version: u32) -> String {
+    format!("{GREETING}\t{version}")
+}
+
+/// What `line`, the first of a feed, says of the feed against this reader: `None` when
+/// they are the same version. A feed from before there were versions has no greeting.
+fn behind(line: &str) -> Option<Behind> {
+    let mut fields = line.trim_end_matches(['\r', '\n']).split('\t');
+    let version = (fields.next() == Some(GREETING))
+        .then(|| fields.next()?.parse::<u32>().ok())
+        .flatten();
+    match version {
+        Some(version) if version == VERSION => None,
+        Some(version) if version > VERSION => Some(Behind::Reader),
+        _ => Some(Behind::Collector),
+    }
+}
 
 /// What one program exchanged with one remote end over a moment.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,6 +182,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_greeting_says_which_end_is_behind() {
+        assert_eq!(behind(&greeting(VERSION)), None);
+        assert_eq!(behind(&format!("{}\r\n", greeting(VERSION))), None);
+        assert_eq!(behind(&greeting(VERSION + 1)), Some(Behind::Reader));
+        assert_eq!(behind(&greeting(VERSION - 1)), Some(Behind::Collector));
+        // A collector from before there were versions starts with an activity.
+        assert_eq!(behind(&activity().line()), Some(Behind::Collector));
+        assert_eq!(behind(""), Some(Behind::Collector));
+        // A greeting isn't taken for an activity.
+        assert_eq!(Activity::parse(&greeting(VERSION)), None);
+    }
+
     /// The collector's end and a reader's, over a pipe of the test's own.
     #[cfg(windows)]
     #[test]
@@ -151,7 +203,7 @@ mod tests {
         let following = client::follow_pipe(pipe.clone());
         assert!(!following.connected());
 
-        let feed = server::serve_pipe(&pipe).unwrap();
+        let feed = server::serve_pipe(&pipe, VERSION).unwrap();
         let waited = std::time::Instant::now();
         while feed.watchers() == 0 {
             assert!(
@@ -172,6 +224,7 @@ mod tests {
         }
         assert_eq!(got, [activity(), activity()]);
         assert!(following.connected());
+        assert_eq!(following.behind(), None);
 
         // With the server gone, the reader says so and waits for the next one.
         drop(feed);
@@ -182,5 +235,31 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    /// A reader shows nothing from a feed of another version, and says who is behind.
+    #[cfg(windows)]
+    #[test]
+    fn a_reader_takes_nothing_from_a_feed_of_another_version() {
+        let pipe = format!(
+            r"\\.\pipe\infernal-warden-test-newer-{}",
+            std::process::id()
+        );
+        let feed = server::serve_pipe(&pipe, VERSION + 1).unwrap();
+        let following = client::follow_pipe(pipe);
+        let waited = std::time::Instant::now();
+        while following.behind().is_none() {
+            assert!(
+                waited.elapsed() < Duration::from_secs(10),
+                "no greeting arrived"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(following.behind(), Some(Behind::Reader));
+        assert!(following.connected());
+
+        feed.send(&[activity()]);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(following.take(), []);
     }
 }

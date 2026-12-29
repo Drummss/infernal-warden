@@ -79,3 +79,35 @@ fn what_is_over_a_minute_old_leaves() {
     assert_eq!(ui.cx.update(|cx| view.read(cx).recent.len()), 0);
     assert!(!ui.cx.update(|cx| view.read(cx).live_connected));
 }
+
+#[test]
+fn a_collector_of_another_version_is_pointed_out() {
+    use infernal_net::live::Behind;
+
+    let mut ui = Ui::new();
+    let live = Fixture::new();
+    let (window, view) = open(&mut ui, live.clone());
+    live.mismatch(Behind::Collector);
+    tick(&mut ui, window);
+    assert_eq!(
+        ui.cx.update(|cx| view.read(cx).live_behind),
+        Some(Behind::Collector)
+    );
+    ui.assert_snapshot(window, "live_collector_older");
+
+    // The strip says so on the other pages, and leads to Settings.
+    ui.window(window, |window, cx| window.click("page-programs", cx));
+    ui.settle(window);
+    ui.assert_snapshot(window, "viewer_advice_feed");
+    ui.window(window, |window, cx| window.click("advice-act", cx));
+    ui.settle(window);
+    assert!(
+        ui.cx
+            .update(|cx| view.read(cx).page == crate::app::Page::Settings)
+    );
+
+    live.mismatch(Behind::Reader);
+    ui.window(window, |window, cx| window.click("page-live", cx));
+    tick(&mut ui, window);
+    ui.assert_snapshot(window, "live_collector_newer");
+}

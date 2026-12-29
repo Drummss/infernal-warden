@@ -6,7 +6,10 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use infernal_net::{Protocol, live::Activity};
+use infernal_net::{
+    Protocol,
+    live::{Activity, Behind},
+};
 
 use super::{Arrived, Live};
 
@@ -15,6 +18,7 @@ pub const START: u64 = 1_800_000_000;
 
 pub struct Fixture {
     connected: Cell<bool>,
+    behind: Cell<Option<Behind>>,
     waiting: RefCell<Vec<Activity>>,
     now: Cell<u64>,
 }
@@ -24,6 +28,7 @@ impl Fixture {
     pub fn new() -> Rc<Self> {
         Rc::new(Self {
             connected: Cell::new(false),
+            behind: Cell::new(None),
             waiting: RefCell::new(Vec::new()),
             now: Cell::new(START),
         })
@@ -32,6 +37,12 @@ impl Fixture {
     /// A collector starts serving the feed, or stops.
     pub fn connect(&self, connected: bool) {
         self.connected.set(connected);
+    }
+
+    /// A collector serves a feed of another version than the app reads.
+    pub fn mismatch(&self, behind: Behind) {
+        self.connected.set(true);
+        self.behind.set(Some(behind));
     }
 
     /// `activity` arrives, to be taken on the next ask.
@@ -49,6 +60,7 @@ impl Live for Fixture {
     fn take(&self) -> Arrived {
         Arrived {
             connected: self.connected.get(),
+            behind: self.behind.get(),
             activity: std::mem::take(&mut self.waiting.borrow_mut()),
         }
     }

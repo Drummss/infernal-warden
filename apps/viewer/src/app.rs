@@ -36,7 +36,7 @@ use gpui_kit::{
     div, px, relative,
 };
 use infernal_install::{Component, ServiceState, setup::Action};
-use infernal_net::live::Activity;
+use infernal_net::live::{Activity, Behind};
 
 use crate::{
     alerts::Fresh,
@@ -192,6 +192,8 @@ pub struct Viewer {
     live: Rc<dyn Live>,
     /// Whether a collector is serving the live feed.
     live_connected: bool,
+    /// Which end is the older, when the collector's feed is another version.
+    live_behind: Option<Behind>,
     /// What the feed brought in the last [`LIVE_WINDOW`], oldest first.
     recent: Vec<Activity>,
     /// Asks the feed what arrived, every [`LIVE_REFRESH`].
@@ -262,6 +264,7 @@ impl Viewer {
             change_problem: None,
             live,
             live_connected: false,
+            live_behind: None,
             recent: Vec::new(),
             _watch_live: Self::watch_live(cx),
             fresh: Fresh::default(),
@@ -463,9 +466,11 @@ impl Viewer {
         self.recent.retain(|activity| activity.at > oldest);
         let changed = before != self.recent.len()
             || !arrived.activity.is_empty()
-            || arrived.connected != self.live_connected;
+            || arrived.connected != self.live_connected
+            || arrived.behind != self.live_behind;
         self.recent.extend(arrived.activity);
         self.live_connected = arrived.connected;
+        self.live_behind = arrived.behind;
         // The Live page's chart moves with the clock even when nothing arrives.
         if changed || self.page == Page::Live {
             cx.notify();

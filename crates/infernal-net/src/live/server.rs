@@ -9,7 +9,7 @@ use tokio::{
     sync::broadcast,
 };
 
-use super::{Activity, PIPE};
+use super::{Activity, PIPE, VERSION, greeting};
 
 /// How many batches a slow reader may fall behind before it misses some.
 const BACKLOG: usize = 256;
@@ -44,10 +44,11 @@ impl Feed {
 
 /// Opens the feed's pipe, which fails if another collector already serves it.
 pub fn serve() -> Result<Feed> {
-    serve_pipe(PIPE)
+    serve_pipe(PIPE, VERSION)
 }
 
-pub(super) fn serve_pipe(name: &str) -> Result<Feed> {
+/// Serves `name` with a feed that says it is of `version`.
+pub(super) fn serve_pipe(name: &str, version: u32) -> Result<Feed> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .build()
@@ -66,7 +67,7 @@ pub(super) fn serve_pipe(name: &str) -> Result<Feed> {
         .spawn(move || {
             runtime.block_on(async {
                 tokio::select! {
-                    _ = accept(first, &name, &sender) => {}
+                    _ = accept(first, &name, version, &sender) => {}
                     _ = stopped => {}
                 }
             });
@@ -87,7 +88,12 @@ fn listen(name: &str, first: bool) -> std::io::Result<NamedPipeServer> {
 }
 
 /// Hands each reader that connects the lines sent from then on.
-async fn accept(mut waiting: NamedPipeServer, name: &str, lines: &broadcast::Sender<Arc<str>>) {
+async fn accept(
+    mut waiting: NamedPipeServer,
+    name: &str,
+    version: u32,
+    lines: &broadcast::Sender<Arc<str>>,
+) {
     loop {
         if waiting.connect().await.is_err() {
             return;
@@ -98,11 +104,15 @@ async fn accept(mut waiting: NamedPipeServer, name: &str, lines: &broadcast::Sen
             return;
         };
         let connected = std::mem::replace(&mut waiting, next);
-        tokio::task::spawn(write(connected, lines.subscribe()));
+        tokio::task::spawn(write(connected, version, lines.subscribe()));
     }
 }
 
-async fn write(mut pipe: NamedPipeServer, mut lines: broadcast::Receiver<Arc<str>>) {
+async fn write(mut pipe: NamedPipeServer, version: u32, mut lines: broadcast::Receiver<Arc<str>>) {
+    let greeting = format!("{}\n", greeting(version));
+    if pipe.write_all(greeting.as_bytes()).await.is_err() {
+        return;
+    }
     loop {
         match lines.recv().await {
             Ok(batch) => {

@@ -3,7 +3,7 @@
 
 use std::time::SystemTime;
 
-use infernal_net::live::Activity;
+use infernal_net::live::{Activity, Behind};
 
 #[cfg(test)]
 pub mod fixture;
@@ -13,6 +13,9 @@ pub mod fixture;
 pub struct Arrived {
     /// Whether a collector is serving the feed.
     pub connected: bool,
+    /// Which of the collector and this app is the older, when its feed is of another
+    /// version than this app reads. Nothing arrives from such a feed.
+    pub behind: Option<Behind>,
     pub activity: Vec<Activity>,
 }
 
@@ -44,6 +47,7 @@ impl Live for Local {
     fn take(&self) -> Arrived {
         Arrived {
             connected: self.following.connected(),
+            behind: self.following.behind(),
             activity: self.following.take(),
         }
     }

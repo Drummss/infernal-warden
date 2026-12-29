@@ -21,3 +21,4 @@ The first version, not yet released.
 - Installing, replacing, starting, stopping and uninstalling from Settings.
 - An icon in the notification area that the app stays behind when its window is closed.
 - A notice when the databases of places are old or another version is installed.
+- A version on the live feed, and a notice when the collector and the app differ in it.

@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use infernal_install::{Component, ServiceState, setup::Action};
 
-use super::Viewer;
+use super::{Viewer, upkeep::Update};
 use crate::{
     components::{ComponentCard, card, notice},
     format,
@@ -83,7 +83,9 @@ impl Viewer {
                     .children(problem)
                     .child(self.product_card(components, busy, cx))
                     .children(self.collector_card(components, busy, cx))
+                    .children(self.recording_card(components, cx))
                     .children(self.viewer_card(components, busy, cx))
+                    .children(self.updates_card(cx))
                     .child(history_card(components))
                     .children(self.places_card(cx))
                     .children(self.blocked_card(cx)),
@@ -199,7 +201,7 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> Option<ComponentCard> {
         let installed = components.viewer.as_ref()?;
-        let card = ComponentCard::new(
+        let mut card = ComponentCard::new(
             IconName::AppWindow,
             "Viewer",
             "This window, in the Start Menu for everyone who uses this computer.",
@@ -207,7 +209,148 @@ impl Viewer {
         .busy(busy)
         .status(theme::SUCCESS, "Installed")
         .detail("Program", installed.path.display().to_string());
-        Some(self.offer_repair(card, components, Component::Viewer, false, cx))
+        card = self.offer_repair(card, components, Component::Viewer, false, cx);
+        // Starting at sign-in is for the installed copy, which stays where it is.
+        if let (Some(_), Some(starts)) = (&self.startup, self.starts) {
+            card = card
+                .detail(
+                    "At sign-in",
+                    if starts {
+                        "Starts in the notification area, for you"
+                    } else {
+                        "Doesn't start"
+                    },
+                )
+                .action(
+                    "startup-toggle",
+                    if starts {
+                        "Don't start at sign-in"
+                    } else {
+                        "Start at sign-in"
+                    },
+                    false,
+                    cx.listener(move |this, _, _, cx| this.read_startup(Some(!starts), cx)),
+                );
+            if let Some(why) = &self.startup_problem {
+                card = card.note(why.clone());
+            }
+        }
+        Some(card)
+    }
+
+    /// Recording while the collector isn't installed: whether it is, and the button that
+    /// starts or stops it.
+    fn recording_card(
+        &self,
+        components: &Components,
+        cx: &mut Context<Self>,
+    ) -> Option<ComponentCard> {
+        self.recorder.as_ref()?;
+        if components.collector.is_some() {
+            return None;
+        }
+        let waiting = self.record_task.is_some();
+        let mut card = ComponentCard::new(
+            IconName::Radar,
+            "Recording without installing",
+            "The collector beside this copy, started by hand. It records until it is \
+             stopped or the app quits.",
+        )
+        .busy(waiting);
+        card = if self.live_connected {
+            card.status(theme::SUCCESS, "Recording").action(
+                "record-stop",
+                "Stop recording",
+                false,
+                cx.listener(|this, _, _, cx| this.record(false, cx)),
+            )
+        } else {
+            card.status(
+                if waiting { theme::INFO } else { theme::IDLE },
+                if waiting { "Starting" } else { "Not recording" },
+            )
+            .action(
+                "record-start",
+                "Start recording",
+                false,
+                cx.listener(|this, _, _, cx| this.record(true, cx)),
+            )
+        };
+        Some(card.note(match &self.record_problem {
+            Some(why) => why.clone(),
+            None => String::from(
+                "Windows asks for administrator rights each time. Installed, the collector \
+                 records from boot and runs from a folder other programs can't change, \
+                 which is the safer way.",
+            ),
+        }))
+    }
+
+    /// Later versions: whether there is one, and the buttons that look for it and
+    /// install it.
+    fn updates_card(&self, cx: &mut Context<Self>) -> Option<ComponentCard> {
+        self.updates.as_ref()?;
+        let working = matches!(self.update, Update::Checking | Update::Installing(_));
+        let mut card = ComponentCard::new(
+            IconName::ArrowDown,
+            "Updates",
+            "Later versions, from the project's releases on GitHub. Each is checked \
+             against the project's signature before anything is replaced.",
+        )
+        .busy(working)
+        .detail("This copy", crate::updates::VERSION);
+        card = match &self.update {
+            Update::Unknown => card.status(theme::IDLE, "Not checked"),
+            Update::Checking => card.status(theme::INFO, "Checking"),
+            Update::Current => card.status(theme::SUCCESS, "Up to date"),
+            Update::Available(version) => card
+                .status(theme::WARNING, format!("Version {version} is available"))
+                .action(
+                    "update-install",
+                    format!("Update to {version}"),
+                    true,
+                    cx.listener(|this, _, _, cx| this.install_update(cx)),
+                ),
+            Update::Installing(version) => {
+                card.status(theme::INFO, format!("Installing version {version}"))
+            }
+            Update::Failed(_) => card.status(theme::WARNING, "Couldn't check or update"),
+        };
+        card = card.action(
+            "update-check",
+            "Check for updates",
+            false,
+            cx.listener(|this, _, _, cx| this.check_updates(cx)),
+        );
+        if self.prefs.is_some() {
+            let checks = self.checks_updates();
+            card = card
+                .detail(
+                    "Automatically",
+                    if checks {
+                        "Checks when the app starts and once a day"
+                    } else {
+                        "Never checks unless asked"
+                    },
+                )
+                .action(
+                    "update-automatic",
+                    if checks {
+                        "Stop checking automatically"
+                    } else {
+                        "Check automatically"
+                    },
+                    false,
+                    cx.listener(move |this, _, _, cx| this.set_checks_updates(!checks, cx)),
+                );
+        }
+        Some(card.note(match &self.update {
+            Update::Failed(why) => why.clone(),
+            _ => String::from(
+                "Checking tells GitHub this computer's address and nothing else. Updating \
+                 restarts the app.",
+            ),
+        }))
     }
 
     /// The databases that say where destinations are, and the button that fetches them.

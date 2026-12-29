@@ -1,5 +1,6 @@
 //! The strip under the toolbar that says when something wants updating: the collector or
-//! this app when one's live feed is a version the other doesn't read, the databases of
+//! this app when one's live feed is a version the other doesn't read, the app itself
+//! when a later version is published, the databases of
 //! places once they are older than what DB-IP has published since, and the installed
 //! programs when this copy is another version. Each has a button that does it, or leads
 //! to where it is done, and can be dismissed until the window is opened again.
@@ -19,7 +20,7 @@ use gpui_kit::{
 use infernal_install::Component;
 use infernal_net::live::Behind;
 
-use super::{Page, Viewer};
+use super::{Page, Viewer, upkeep::Update};
 use crate::{
     components::icon,
     theme::{self, color},
@@ -34,6 +35,8 @@ const STALE: Duration = Duration::from_secs(35 * 24 * 60 * 60);
 pub(super) enum Advice {
     /// The collector's live feed is a version this app doesn't read.
     Feed,
+    /// A later version is published.
+    Update,
     /// The databases of places are old.
     Places,
     /// What is installed is another version than this copy.
@@ -86,7 +89,21 @@ impl Viewer {
                 }),
             ))
         };
-        [feed(), programs(), places()]
+        let update = || match &self.update {
+            Update::Available(version) => Some((
+                Advice::Update,
+                format!(
+                    "Version {version} is available. This copy is {}.",
+                    crate::updates::VERSION
+                ),
+            )),
+            Update::Installing(version) => Some((
+                Advice::Update,
+                format!("Version {version} is being downloaded and put in place."),
+            )),
+            _ => None,
+        };
+        [feed(), update(), programs(), places()]
             .into_iter()
             .flatten()
             .find(|(advice, _)| !self.dismissed.contains(advice))
@@ -107,6 +124,13 @@ impl Viewer {
                 })
                 .disabled(self.places_fetching)
                 .on_click(cx.listener(|this, _, _, cx| this.read_places(true, cx))),
+            Advice::Update => {
+                let installing = matches!(self.update, Update::Installing(_));
+                Button::new("advice-act")
+                    .label(if installing { "Updating…" } else { "Update" })
+                    .disabled(installing)
+                    .on_click(cx.listener(|this, _, _, cx| this.install_update(cx)))
+            }
             Advice::Feed | Advice::Programs => Button::new("advice-act")
                 .label("Open Settings")
                 .on_click(cx.listener(|this, _, _, cx| this.set_page(Page::Settings, cx))),

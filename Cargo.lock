@@ -4067,6 +4067,7 @@ dependencies = [
  "infernal-net",
  "infernal-places",
  "infernal-store",
+ "infernal-update",
  "tempfile",
  "tray-icon",
 ]

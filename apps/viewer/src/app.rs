@@ -13,6 +13,10 @@ mod programs_page;
 mod settings_page;
 #[cfg(test)]
 pub(crate) mod tests;
+mod upkeep;
+mod welcome;
+
+pub use upkeep::Restart;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -46,8 +50,12 @@ use crate::{
     identity::{self, Identities, Identity},
     live::Live,
     places,
+    prefs::Prefs,
+    recording::Recorder,
     setup::{Components, Setup},
+    startup::Startup,
     theme::{self, color},
+    updates::Updates,
 };
 
 /// How often the history is read again.
@@ -231,6 +239,33 @@ pub struct Viewer {
     places_problem: Option<String>,
     /// What wants updating that the person has waved away.
     dismissed: HashSet<advice::Advice>,
+    /// What the app remembers between runs. Without it there is no welcome, and
+    /// nothing is looked for unasked.
+    prefs: Option<Prefs>,
+    /// Starts and stops a collector that isn't installed.
+    recorder: Option<Arc<dyn Recorder>>,
+    /// The starting or stopping under way.
+    record_task: Option<Task<()>>,
+    /// Why the collector last started here isn't recording.
+    record_problem: Option<String>,
+    /// Looks for and installs later versions.
+    updates: Option<Arc<dyn Updates>>,
+    /// What is known of later versions.
+    update: upkeep::Update,
+    /// The looking or installing under way.
+    update_task: Option<Task<()>>,
+    /// Looks for a later version each day, when the person has allowed it.
+    watch_updates: Option<Task<()>>,
+    /// Starts the app again once a later version is in place.
+    restart: Option<upkeep::Restart>,
+    /// Whether the app starts at sign-in, and changing that.
+    startup: Option<Arc<dyn Startup>>,
+    /// Whether it does, once asked.
+    starts: Option<bool>,
+    /// The asking or changing under way.
+    startup_task: Option<Task<()>>,
+    /// Why the last change to it failed.
+    startup_problem: Option<String>,
 }
 
 impl Viewer {
@@ -283,6 +318,19 @@ impl Viewer {
             places_fetching: false,
             places_problem: None,
             dismissed: HashSet::new(),
+            prefs: None,
+            recorder: None,
+            record_task: None,
+            record_problem: None,
+            updates: None,
+            update: upkeep::Update::Unknown,
+            update_task: None,
+            watch_updates: None,
+            restart: None,
+            startup: None,
+            starts: None,
+            startup_task: None,
+            startup_problem: None,
         }
     }
 
@@ -799,12 +847,19 @@ impl Viewer {
 
 impl Render for Viewer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let welcoming = self.welcoming();
         let page = match self.page {
+            _ if welcoming => self.render_welcome(cx),
             Page::Programs => self.render_programs(cx),
             Page::Destinations => self.render_destinations(cx),
             Page::New => self.render_new(),
             Page::Live => self.render_live(),
             Page::Settings => self.render_settings(cx),
+        };
+        let advice = if welcoming {
+            None
+        } else {
+            self.render_advice(cx).map(IntoElement::into_any_element)
         };
         v_flex()
             .size_full()
@@ -826,7 +881,7 @@ impl Render for Viewer {
                 ),
             )
             .child(self.render_toolbar(cx))
-            .children(self.render_advice(cx))
+            .children(advice)
             .child(div().flex_1().min_h(px(0.)).child(page))
     }
 }

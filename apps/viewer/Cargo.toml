@@ -18,6 +18,7 @@ infernal-install.workspace = true
 infernal-net.workspace = true
 infernal-places.workspace = true
 infernal-store.workspace = true
+infernal-update.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 tray-icon.workspace = true

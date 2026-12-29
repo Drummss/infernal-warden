@@ -3,6 +3,9 @@
 //! It reads the shared history unless its first argument names another database. On the
 //! shared history it keeps to one running copy, which stays in the notification area
 //! when its window is closed, so it can go on saying when a new program uses the network.
+//! That copy also looks after the app itself: it can record without being installed,
+//! find and install later versions, and start at sign-in, when it is given `--hidden`
+//! and opens no window.
 
 // No console window behind the app in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -18,14 +21,18 @@ mod identity;
 mod instance;
 mod live;
 mod places;
+mod prefs;
+mod recording;
 mod setup;
+mod startup;
 mod theme;
 #[cfg(windows)]
 mod tray;
 #[cfg(test)]
 mod ui_test;
+mod updates;
 
-use std::{path::PathBuf, rc::Rc, sync::Arc, time::Duration};
+use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
 use gpui_kit::{
     App, AppContext, Bounds, QuitMode, TaskExt, WindowBounds, WindowOptions, component::TitleBar,
@@ -52,22 +59,66 @@ struct Parts {
     /// The folder the databases of places are kept in. Without one, the window does
     /// without them.
     places: Option<PathBuf>,
+    /// What looks after the app itself, for the copy on the shared history.
+    upkeep: Option<Upkeep>,
+}
+
+/// What looks after the app itself.
+#[derive(Clone)]
+struct Upkeep {
+    /// The app's own folder, where it keeps what it remembers.
+    folder: PathBuf,
+    recorder: Arc<recording::Local>,
+    /// Starts the app again, once a later version is in place.
+    restart: app::Restart,
 }
 
 fn main() {
-    let database: Option<PathBuf> = std::env::args_os().nth(1).map(Into::into);
+    let argument = std::env::args_os().nth(1);
+    // Windows starts the app this way at sign-in, to wait behind its icon.
+    let hidden = argument.as_deref() == Some(startup::HIDDEN.as_ref());
+    let database: Option<PathBuf> = argument.filter(|_| !hidden).map(Into::into);
     let places = infernal_places::default_folder().ok();
+    // Asked for now, since an update moves the program this is.
+    let exe = std::env::current_exe().ok();
+    if let Some(programs) = exe.as_deref().and_then(std::path::Path::parent) {
+        // What an earlier update set aside, which it couldn't remove while it ran.
+        infernal_update::stage::tidy(programs);
+    }
     // A copy opened on another database is for looking at that one, beside any other.
-    let instance = match (
-        &database,
-        places.as_ref().and_then(|folder| folder.parent()),
-    ) {
-        (None, Some(folder)) => match instance::start(folder) {
+    let folder = places
+        .as_ref()
+        .and_then(|folder| folder.parent())
+        .filter(|_| database.is_none())
+        .map(std::path::Path::to_path_buf);
+    let instance = match &folder {
+        Some(folder) => match instance::start(folder) {
             Start::First(instance) => Some(instance),
             Start::Second => return,
         },
-        _ => None,
+        None => None,
     };
+    let instance = Rc::new(RefCell::new(instance));
+    let recorder = folder
+        .as_ref()
+        .map(|folder| Arc::new(recording::Local::new(folder.clone())));
+    let upkeep = folder.zip(recorder.clone()).map(|(folder, recorder)| {
+        let (instance, stopping) = (instance.clone(), recorder.clone());
+        Upkeep {
+            folder,
+            recorder,
+            restart: Rc::new(move |cx: &mut App| {
+                // The copy started next must find nothing in its way: no recording of
+                // the version replaced, and no other copy holding the app's folder.
+                stopping.stop_own();
+                instance.borrow_mut().take();
+                if let Some(exe) = &exe {
+                    let _ = std::process::Command::new(exe).spawn();
+                }
+                cx.quit();
+            }),
+        }
+    });
     let mut history = Local::new(database.clone());
     if let Some(folder) = &places {
         history = history.placing(folder.clone());
@@ -76,6 +127,7 @@ fn main() {
         history: Arc::new(history),
         setup: Arc::new(setup::Local::new(database)),
         places,
+        upkeep,
     };
     gpui_kit::application()
         .with_assets(AppAssets)
@@ -103,16 +155,27 @@ fn main() {
                 })
                 .detach();
             }
-            open(&parts, cx);
-            cx.activate(true);
+            if !(hidden && tray.is_some()) {
+                open(&parts, cx);
+                cx.activate(true);
+            }
             cx.spawn(async move |cx| {
                 let _watch = watch;
                 loop {
                     cx.background_executor().timer(ASKED).await;
                     let asked = asked(tray.as_ref());
-                    let again = instance.as_ref().is_some_and(instance::Instance::asked);
+                    let again = instance
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(instance::Instance::asked);
                     cx.update(|cx| match asked {
-                        Some(Asked::Quit) => cx.quit(),
+                        Some(Asked::Quit) => {
+                            // A recording this copy started ends with it.
+                            if let Some(recorder) = &recorder {
+                                recorder.stop_own();
+                            }
+                            cx.quit();
+                        }
                         Some(Asked::Open) => show(&parts, cx),
                         None if again => show(&parts, cx),
                         None => {}
@@ -187,7 +250,7 @@ fn open(parts: &Parts, cx: &mut App) {
     };
     gpui_kit::open_window(options, cx, move |window, cx| {
         cx.new(|cx| {
-            Viewer::new(
+            let viewer = Viewer::new(
                 parts.history,
                 parts.setup,
                 Rc::new(live::Local::new()),
@@ -201,7 +264,16 @@ fn open(parts: &Parts, cx: &mut App) {
                     .places
                     .map(|folder| Arc::new(places::Local::new(folder)) as Arc<dyn places::Source>),
                 cx,
-            )
+            );
+            match parts.upkeep {
+                Some(upkeep) => viewer
+                    .remembering(prefs::Prefs::load(upkeep.folder.clone()))
+                    .recording(upkeep.recorder)
+                    .restarting(upkeep.restart)
+                    .starting(Arc::new(startup::Local::new()), cx)
+                    .updating(Arc::new(updates::Local::new(&upkeep.folder)), cx),
+                None => viewer,
+            }
         })
     })
     .detach_and_log_err(cx);

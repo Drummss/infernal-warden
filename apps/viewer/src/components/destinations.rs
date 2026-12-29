@@ -1,6 +1,8 @@
 //! The table of where a program's traffic went: each destination with its ports, how much
 //! went each way, and how many connections were opened.
 
+use std::collections::HashMap;
+
 use gpui_kit::{
     App, Div, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Styled, Window,
     component::h_flex, div, prelude::FluentBuilder as _, px,
@@ -29,6 +31,8 @@ pub struct DestinationTable {
     rows: Vec<(Option<String>, String, Totals)>,
     programs: bool,
     heading: &'static str,
+    /// Where each destination is, by its name, for those it is known of.
+    places: HashMap<String, String>,
 }
 
 impl DestinationTable {
@@ -41,7 +45,14 @@ impl DestinationTable {
                 .collect(),
             programs: false,
             heading: "Destination",
+            places: HashMap::new(),
         }
+    }
+
+    /// Says after each destination's name where it is, as `places` has it.
+    pub fn places(mut self, places: HashMap<String, String>) -> Self {
+        self.places = places;
+        self
     }
 
     /// What the rows are called, when they aren't destinations: the programs that reached
@@ -60,6 +71,7 @@ impl DestinationTable {
                 .collect(),
             programs: true,
             heading: "Destination",
+            places: HashMap::new(),
         }
     }
 }
@@ -79,8 +91,10 @@ impl RenderOnce for DestinationTable {
             .child(number(AMOUNT_WIDTH, "Sent"))
             .child(number(AMOUNT_WIDTH, "Received"))
             .child(number(CONNECTIONS_WIDTH, "Connections"));
+        let places = self.places;
         card().child(heading).children(self.rows.into_iter().map(
             |(program, destination, totals)| {
+                let place = places.get(&destination).cloned();
                 let more = totals.ports.len().saturating_sub(PORTS_SHOWN);
                 line()
                     .h(px(40.))
@@ -97,12 +111,27 @@ impl RenderOnce for DestinationTable {
                             .child(program)
                     }))
                     .child(
-                        div()
+                        h_flex()
                             .flex_1()
                             .min_w(px(0.))
-                            .truncate()
-                            .text_color(color(theme::TEXT))
-                            .child(destination),
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .min_w(px(0.))
+                                    .truncate()
+                                    .text_color(color(theme::TEXT))
+                                    .child(destination),
+                            )
+                            // The name keeps its room; where it is takes what is left.
+                            .children(place.map(|place| {
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .truncate()
+                                    .text_size(theme::META)
+                                    .text_color(color(theme::TEXT_MUTED))
+                                    .child(place)
+                            })),
                     )
                     .child(
                         h_flex()

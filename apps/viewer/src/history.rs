@@ -2,9 +2,15 @@
 //! the app uses; tests give the window a fixture instead, so it draws the same from known
 //! data.
 
-use std::{collections::BTreeMap, path::PathBuf, time::SystemTime};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::PathBuf,
+    sync::Mutex,
+    time::SystemTime,
+};
 
 use anyhow::Result;
+use infernal_places::{Place, Places};
 use infernal_store::{Contact, ProgramUsage, Store};
 
 #[cfg(test)]
@@ -23,6 +29,8 @@ pub struct Read {
     pub timelines: BTreeMap<String, Vec<(u64, u64)>>,
     /// The destinations programs first exchanged anything with, newest first.
     pub contacts: Vec<Contact>,
+    /// Where each destination is, for those anything is known of.
+    pub places: HashMap<String, Place>,
 }
 
 /// What programs did over a period. Read off the window's thread, so it is `Send` and
@@ -36,11 +44,51 @@ pub trait History: Send + Sync {
 /// The collector's database: the one at `path`, or the shared one.
 pub struct Local {
     path: Option<PathBuf>,
+    /// The folder the databases of places are kept in, if any.
+    places: Option<PathBuf>,
+    /// The databases as last read, and when the ones read were fetched: they are read
+    /// again when that changes.
+    read: Mutex<(Option<SystemTime>, Option<Places>)>,
 }
 
 impl Local {
     pub fn new(path: Option<PathBuf>) -> Self {
-        Self { path }
+        Self {
+            path,
+            places: None,
+            read: Mutex::new((None, None)),
+        }
+    }
+
+    /// Says where destinations are, from the databases in `folder` whenever it has them.
+    pub fn placing(mut self, folder: PathBuf) -> Self {
+        self.places = Some(folder);
+        self
+    }
+
+    /// Where each destination the store names since `since` is.
+    fn place(&self, store: &Store, since: SystemTime) -> Result<HashMap<String, Place>> {
+        let Some(folder) = &self.places else {
+            return Ok(HashMap::new());
+        };
+        let mut read = self
+            .read
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let fetched = infernal_places::status(folder).fetched;
+        if read.0 != fetched {
+            // Databases that can't be read are done without, like ones not fetched.
+            *read = (fetched, Places::open(folder).ok().flatten());
+        }
+        let Some(places) = &read.1 else {
+            return Ok(HashMap::new());
+        };
+        Ok(store
+            .addresses(since)?
+            .into_iter()
+            .map(|(destination, address)| (destination, places.lookup(address)))
+            .filter(|(_, place)| place.is_known())
+            .collect())
     }
 }
 
@@ -60,6 +108,7 @@ impl History for Local {
             usage: store.report(since)?,
             timelines: store.timelines(since, until, BUCKETS)?,
             contacts: store.contacts(since)?,
+            places: self.place(&store, since)?,
         }))
     }
 }

@@ -1,12 +1,14 @@
 //! A history a test makes up, and the programs most tests show.
 
 use std::{
+    collections::HashMap,
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
 
 use anyhow::Result;
 use infernal_net::Protocol;
+use infernal_places::Place;
 use infernal_store::{Contact, ProgramUsage, Totals};
 
 use super::{BUCKETS, History, Read};
@@ -18,6 +20,7 @@ pub struct Fixture {
     answer: Mutex<Answer>,
     /// First contacts, each with how long before the read it happened.
     contacts: Mutex<Vec<(Duration, Contact)>>,
+    places: Mutex<HashMap<String, Place>>,
 }
 
 impl Fixture {
@@ -27,6 +30,7 @@ impl Fixture {
         Arc::new(Self {
             answer: Mutex::new(Box::new(answer)),
             contacts: Mutex::new(Vec::new()),
+            places: Mutex::new(HashMap::new()),
         })
     }
 
@@ -56,6 +60,21 @@ impl Fixture {
     }
 }
 
+impl Fixture {
+    /// `destination` is in the country with `code`, in `network`.
+    pub fn place(&self, destination: &str, code: &str, country: &str, network: &str) {
+        self.places.lock().unwrap().insert(
+            destination.to_owned(),
+            Place {
+                code: Some(code.to_owned()),
+                country: Some(country.to_owned()),
+                network: Some(network.to_owned()),
+                local: false,
+            },
+        );
+    }
+}
+
 impl History for Fixture {
     fn read(&self, since: SystemTime, until: SystemTime) -> Result<Option<Read>> {
         let back = until.duration_since(since).unwrap_or_default();
@@ -80,6 +99,7 @@ impl History for Fixture {
                 .collect(),
             usage,
             contacts,
+            places: self.places.lock().unwrap().clone(),
         }))
     }
 }

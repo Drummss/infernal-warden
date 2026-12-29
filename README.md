@@ -12,6 +12,8 @@ so it needs no driver. It sees destinations and sizes, not contents.
 - `crates/infernal-store` keeps the history in a SQLite database: totals for each minute,
   program and remote end, the names that addresses were looked up under, and when each
   program first reached each destination.
+- `crates/infernal-places` tells which country and network an address is in, from two
+  databases kept on this computer.
 - `crates/infernal-install` installs the programs for the whole computer, controls the
   collector's service, and reports what is installed.
 - `apps/collector` records into the history, as a service or from a terminal, and reports
@@ -40,6 +42,19 @@ and the install is listed in Settings > Apps. The same changes can be made from 
 `setup` takes `install`, `uninstall`, `start` or `stop`, and then `collector` or `viewer`
 to change only one. Uninstalling leaves the history. If the service stops by itself,
 `collector.log` beside the history says why.
+
+## Where destinations are
+
+Settings has a Places card with a Download button. It fetches two databases from
+`download.db-ip.com` into `%LocalAppData%\Infernal Supervisor\places`: DB-IP's free
+"IP to Country Lite" and "IP to ASN Lite", which DB-IP publishes each month under the
+Creative Commons Attribution 4.0 licence. With them, each destination is followed by its
+country and the organisation whose network it is in, the Destinations page says so under
+the name, and the search finds destinations by either.
+
+Looking a destination up reads those files and tells nobody. The download is the only
+time the supervisor itself uses the network, and only when the button is pressed; the
+databases stay as they were fetched until it is pressed again.
 
 ## Blocking a program
 

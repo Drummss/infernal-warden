@@ -440,3 +440,83 @@ fn what_has_no_file_of_its_own_has_no_block_button() {
     click(&mut ui, window, ("program", 2usize));
     assert!(!shows(&mut ui, window, "block"));
 }
+
+#[test]
+fn destinations_say_where_they_are_once_the_databases_are_fetched() {
+    let mut ui = Ui::new();
+    let history = Fixture::of(fixture::day());
+    history.place(
+        "video.example.com",
+        "US",
+        "United States",
+        "Example Video Inc.",
+    );
+    history.place(
+        "telemetry.example.net",
+        "DE",
+        "Germany",
+        "Example Hosting GmbH",
+    );
+    let (window, view) = open(&mut ui, history);
+    ui.assert_snapshot(window, "viewer_places");
+
+    click(&mut ui, window, "page-destinations");
+    ui.assert_snapshot(window, "destinations_places");
+    // A search finds destinations by where they are.
+    search(&mut ui, window, &view, "germany");
+    assert!(!shows(&mut ui, window, ("destination", 0usize)));
+}
+
+#[test]
+fn settings_fetches_the_databases_of_places() {
+    let mut ui = Ui::new();
+    let history = Fixture::of(fixture::day());
+    let places = crate::places::fixture::Fixture::new(false);
+    let (window, view) = ui.open_view(1180., 1000., move |window, cx| {
+        cx.new(|cx| {
+            Viewer::new(
+                history,
+                setup::Fixture::new(setup::running()),
+                crate::live::fixture::Fixture::new(),
+                window,
+                cx,
+            )
+            .placing(Some(places as _), cx)
+        })
+    });
+    ui.settle(window);
+    click(&mut ui, window, "page-settings");
+    ui.assert_snapshot(window, "settings_places_none");
+
+    click(&mut ui, window, "places-fetch");
+    let fetched = ui
+        .cx
+        .update(|cx| view.read(cx).places_status.clone())
+        .and_then(|status| status.fetched);
+    assert!(fetched.is_some());
+}
+
+#[test]
+fn a_fetch_that_fails_says_why() {
+    let mut ui = Ui::new();
+    let history = Fixture::of(fixture::day());
+    let places = crate::places::fixture::Fixture::new(false);
+    places.fail("The databases couldn't be fetched: the server can't be reached");
+    let (window, view) = ui.open_view(1180., 1000., move |window, cx| {
+        cx.new(|cx| {
+            Viewer::new(
+                history,
+                setup::Fixture::new(setup::running()),
+                crate::live::fixture::Fixture::new(),
+                window,
+                cx,
+            )
+            .placing(Some(places as _), cx)
+        })
+    });
+    ui.settle(window);
+    click(&mut ui, window, "page-settings");
+    click(&mut ui, window, "places-fetch");
+    assert!(ui.cx.update(|cx| view.read(cx).places_problem.is_some()));
+    ui.assert_snapshot(window, "settings_places_failed");
+}

@@ -8,6 +8,7 @@ use gpui_kit::{
     component::{h_flex, scroll::ScrollableElement as _, v_flex},
     div, px,
 };
+use infernal_places::Place;
 use infernal_store::{ProgramUsage, Totals};
 
 use super::Viewer;
@@ -23,6 +24,8 @@ struct DestinationUsage {
     total: Totals,
     /// Each program's path and what it exchanged, most sent first.
     programs: Vec<(String, Totals)>,
+    /// Where it is, with the country's name, if that is known.
+    place: Option<String>,
 }
 
 impl Viewer {
@@ -33,7 +36,10 @@ impl Viewer {
         let Some(read) = self.history() else {
             return div().into_any_element();
         };
-        let all = by_destination(&read.usage);
+        let mut all = by_destination(&read.usage);
+        for destination in &mut all {
+            destination.place = read.places.get(&destination.name).map(Place::long);
+        }
         let query = self.query(cx);
         let found = || {
             all.iter()
@@ -93,7 +99,10 @@ fn render_destination(destination: &DestinationUsage) -> AnyElement {
             v_flex()
                 .p(px(32.))
                 .gap(px(20.))
-                .child(Viewer::page_heading(destination.name.clone(), None))
+                .child(Viewer::page_heading(
+                    destination.name.clone(),
+                    destination.place.clone(),
+                ))
                 .child(figures)
                 .child(DestinationTable::new(&programs).heading("Program")),
         )
@@ -126,6 +135,7 @@ fn by_destination(usage: &[ProgramUsage]) -> Vec<DestinationUsage> {
                 name: name.to_owned(),
                 total,
                 programs,
+                place: None,
             }
         })
         .collect();
@@ -133,11 +143,15 @@ fn by_destination(usage: &[ProgramUsage]) -> Vec<DestinationUsage> {
     all
 }
 
-/// Whether `query`, in lower case, is in the destination's name or in the name of a
-/// program that reached it.
+/// Whether `query`, in lower case, is in the destination's name, in where it is, or in the
+/// name of a program that reached it.
 fn matches(destination: &DestinationUsage, query: &str) -> bool {
     query.is_empty()
         || destination.name.to_lowercase().contains(query)
+        || destination
+            .place
+            .as_ref()
+            .is_some_and(|place| place.to_lowercase().contains(query))
         || destination
             .programs
             .iter()

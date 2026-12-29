@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 infernal-install = { path = "crates/infernal-install" }
 infernal-net = { path = "crates/infernal-net" }
+infernal-places = { path = "crates/infernal-places" }
 infernal-store = { path = "crates/infernal-store" }
 
 anyhow = "1"
@@ -19,6 +20,8 @@ clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
 # Safe wrappers over Event Tracing for Windows, where the network events come from.
 ferrisetw = "1.2.1"
+# Reads the databases that say which country and network an address belongs to.
+maxminddb = "0.35"
 # GPUI and its component kit, which the viewer's window is drawn with.
 gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
 # The history. SQLite is built in, so there is nothing to install beside the collector.

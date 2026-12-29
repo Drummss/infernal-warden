@@ -305,7 +305,8 @@ impl Store {
 
     /// What each program exchanged with each destination from `since` on, most sent first.
     /// The history is by the minute, so this starts with the minute `since` falls in.
-    pub fn report(&self, since: SystemTime) -> Result<Vec<ProgramUsage>> {
+    /// The name each address was last looked up under.
+    fn names(&self) -> Result<HashMap<IpAddr, String>> {
         let mut names = HashMap::new();
         // Oldest first, so that the name an address was last looked up under is kept.
         let mut statement = self
@@ -316,6 +317,30 @@ impl Store {
             let address: String = row.get(0)?;
             names.insert(address.parse::<IpAddr>()?, row.get::<_, String>(1)?);
         }
+        Ok(names)
+    }
+
+    /// An address behind each destination that [`Store::report`] names for the same
+    /// period: the one most was exchanged with, for a name that several answer to.
+    pub fn addresses(&self, since: SystemTime) -> Result<HashMap<String, IpAddr>> {
+        let names = self.names()?;
+        let mut statement = self.connection.prepare(
+            "SELECT address FROM flow WHERE minute >= ?1
+             GROUP BY 1 ORDER BY sum(sent) + sum(received) DESC, 1",
+        )?;
+        let mut rows = statement.query([seconds(since) / 60])?;
+        let mut found = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let text: String = row.get(0)?;
+            let address: IpAddr = text.parse()?;
+            let destination = names.get(&address).cloned().unwrap_or(text);
+            found.entry(destination).or_insert(address);
+        }
+        Ok(found)
+    }
+
+    pub fn report(&self, since: SystemTime) -> Result<Vec<ProgramUsage>> {
+        let names = self.names()?;
 
         let mut statement = self.connection.prepare(
             "SELECT program.path, flow.address, flow.protocol, flow.port,
@@ -452,6 +477,26 @@ mod tests {
         second.learn(&lookup(100, "old.example.com", "1.1.1.1"));
         store.write(&second)?;
         assert_eq!(store.report(at(0))?[0].destinations[0].0, "new.example.com");
+        Ok(())
+    }
+
+    #[test]
+    fn a_destination_has_the_address_most_was_exchanged_with() -> Result<()> {
+        let mut store = Store::in_memory()?;
+        let mut batch = batch(&[
+            traffic(600, Action::Sent, "1.1.1.1:443", 10),
+            traffic(600, Action::Sent, "1.0.0.1:443", 500),
+            traffic(600, Action::Sent, "9.9.9.9:443", 1),
+            // Before the period asked for.
+            traffic(60, Action::Sent, "8.8.8.8:443", 1),
+        ]);
+        batch.learn(&lookup(600, "one.example.com", "1.1.1.1"));
+        batch.learn(&lookup(600, "one.example.com", "1.0.0.1"));
+        store.write(&batch)?;
+        let addresses = store.addresses(at(300))?;
+        assert_eq!(addresses.len(), 2);
+        assert_eq!(addresses["one.example.com"], "1.0.0.1".parse::<IpAddr>()?);
+        assert_eq!(addresses["9.9.9.9"], "9.9.9.9".parse::<IpAddr>()?);
         Ok(())
     }
 

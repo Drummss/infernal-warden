@@ -15,6 +15,7 @@ anyhow.workspace = true
 gpui-kit.workspace = true
 infernal-install.workspace = true
 infernal-net.workspace = true
+infernal-places.workspace = true
 infernal-store.workspace = true
 
 [dev-dependencies]

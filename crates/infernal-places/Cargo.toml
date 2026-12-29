@@ -1,0 +1,17 @@
+[package]
+name = "infernal-places"
+description = "Tells which country and network an address belongs to, from a database kept on this computer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+maxminddb.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

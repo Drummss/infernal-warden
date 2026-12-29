@@ -81,6 +81,15 @@ impl Viewer {
                     .text_color(color(shade))
                     .child(identity.line())
             });
+        let places = self
+            .history()
+            .map(|read| {
+                read.places
+                    .iter()
+                    .map(|(destination, place)| (destination.clone(), place.short()))
+                    .collect()
+            })
+            .unwrap_or_default();
         // A service host shares its file with every other, so blocking one would block
         // them all; a stand-in has no file to block.
         let blockable = format::file(&program.program)
@@ -166,7 +175,7 @@ impl Viewer {
                     .children(block_problem)
                     .child(figures)
                     .child(chart)
-                    .child(DestinationTable::new(&program.destinations)),
+                    .child(DestinationTable::new(&program.destinations).places(places)),
             )
             .into_any_element()
     }

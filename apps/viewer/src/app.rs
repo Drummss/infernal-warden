@@ -44,6 +44,7 @@ use crate::{
     history::{History, Read},
     identity::{self, Identities, Identity},
     live::Live,
+    places,
     setup::{Components, Setup},
     theme::{self, color},
 };
@@ -222,6 +223,16 @@ pub struct Viewer {
     block_changing: bool,
     /// Why the last change to what is blocked failed.
     block_problem: Option<String>,
+    /// The databases that say where destinations are.
+    places: Option<Arc<dyn places::Source>>,
+    /// What databases there are, once asked.
+    places_status: Option<places::Status>,
+    /// The asking, or the fetching, under way.
+    places_task: Option<Task<()>>,
+    /// Whether what is under way is a fetch.
+    places_fetching: bool,
+    /// Why the last fetch failed.
+    places_problem: Option<String>,
 }
 
 impl Viewer {
@@ -268,7 +279,61 @@ impl Viewer {
             blocking: None,
             block_changing: false,
             block_problem: None,
+            places: None,
+            places_status: None,
+            places_task: None,
+            places_fetching: false,
+            places_problem: None,
         }
+    }
+
+    /// Offers to fetch the databases of `places`, if there is anywhere to keep them, and
+    /// shows what there is.
+    pub fn placing(
+        mut self,
+        places: Option<Arc<dyn places::Source>>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        self.places = places;
+        self.read_places(false, cx);
+        self
+    }
+
+    /// Asks what databases there are, after fetching them if `fetch`.
+    fn read_places(&mut self, fetch: bool, cx: &mut Context<Self>) {
+        let Some(places) = self.places.clone() else {
+            return;
+        };
+        if self.places_fetching {
+            return;
+        }
+        if fetch {
+            self.places_problem = None;
+            self.places_fetching = true;
+        }
+        self.places_task = Some(cx.spawn(async move |this, cx| {
+            let (fetched, status) = cx
+                .background_executor()
+                .spawn(async move {
+                    let fetched = if fetch { places.fetch() } else { Ok(()) };
+                    (fetched, places.status())
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.places_task = None;
+                this.places_fetching = false;
+                if let Err(error) = fetched {
+                    this.places_problem = Some(format!("{error:#}"));
+                }
+                this.places_status = Some(status);
+                if fetch {
+                    // The history says where destinations are from the next read on.
+                    this.refresh = Self::watch(cx);
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     /// Offers to block programs through `firewall`, and shows which are blocked.

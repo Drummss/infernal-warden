@@ -14,6 +14,7 @@ mod format;
 mod history;
 mod identity;
 mod live;
+mod places;
 mod setup;
 mod theme;
 #[cfg(test)]
@@ -29,7 +30,13 @@ use crate::{app::Viewer, assets::AppAssets, history::Local};
 
 fn main() {
     let database: Option<std::path::PathBuf> = std::env::args_os().nth(1).map(Into::into);
-    let history = Arc::new(Local::new(database.clone()));
+    // Without a folder for them, the window does without the databases of places.
+    let places = infernal_places::default_folder().ok();
+    let mut history = Local::new(database.clone());
+    if let Some(folder) = &places {
+        history = history.placing(folder.clone());
+    }
+    let history = Arc::new(history);
     let setup = Arc::new(setup::Local::new(database));
     gpui_kit::application()
         .with_assets(AppAssets)
@@ -55,6 +62,12 @@ fn main() {
                     .alerting(std::rc::Rc::new(alerts::Local))
                     .identifying(Arc::new(identity::Local))
                     .blocking(Arc::new(firewall::Local), cx)
+                    .placing(
+                        places.map(|folder| {
+                            Arc::new(places::Local::new(folder)) as Arc<dyn places::Source>
+                        }),
+                        cx,
+                    )
                 })
             })
             .detach_and_log_err(cx);

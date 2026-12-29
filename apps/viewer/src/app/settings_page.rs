@@ -83,6 +83,7 @@ impl Viewer {
                     .child(self.collector_card(components, busy, cx))
                     .child(self.viewer_card(components, busy, cx))
                     .child(history_card(components))
+                    .children(self.places_card(cx))
                     .children(self.blocked_card(cx)),
             )
             .into_any_element()
@@ -185,6 +186,49 @@ impl Viewer {
             );
         }
         self.action(card, component, Action::Uninstall, "Uninstall", false, cx)
+    }
+
+    /// The databases that say where destinations are, and the button that fetches them.
+    fn places_card(&self, cx: &mut Context<Self>) -> Option<ComponentCard> {
+        let status = self.places_status.as_ref()?;
+        let mut card = ComponentCard::new(
+            IconName::Globe,
+            "Places",
+            "Which country and network each destination is in, from two databases kept \
+             on this computer, so looking a destination up tells nobody.",
+        )
+        .busy(self.places_fetching)
+        .detail("Kept at", status.folder.display().to_string());
+        card = match status.fetched {
+            Some(fetched) => card
+                .status(theme::SUCCESS, "Downloaded")
+                .detail(
+                    "Fetched",
+                    format::ago(fetched.elapsed().unwrap_or_default()),
+                )
+                .detail("Size", format::size(status.bytes)),
+            None if self.places_fetching => card.status(theme::INFO, "Downloading"),
+            None => card.status(theme::IDLE, "Not downloaded"),
+        };
+        let note = match &self.places_problem {
+            Some(why) => why.clone(),
+            None => format!(
+                "Downloading fetches both from download.db-ip.com, which publishes new ones \
+                 each month. {}.",
+                infernal_places::CREDIT
+            ),
+        };
+        let label = if status.fetched.is_some() {
+            "Download again"
+        } else {
+            "Download"
+        };
+        Some(card.note(note).action(
+            "places-fetch",
+            label,
+            status.fetched.is_none(),
+            cx.listener(|this, _, _, cx| this.read_places(true, cx)),
+        ))
     }
 
     /// The programs kept off the network, each with a button to let it back on. Nothing

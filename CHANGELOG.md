@@ -6,7 +6,9 @@ What changed in each version, newest first. The format follows
 
 ## Unreleased
 
-The first version, not yet released.
+## 0.1.0 - 2026-12-30
+
+The first version.
 
 ### Added
 

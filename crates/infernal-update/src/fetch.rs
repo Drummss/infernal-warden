@@ -107,6 +107,19 @@ mod tests {
         )
     }
 
+    /// Fetches the project's real latest release, so it runs only when asked to, with
+    /// `--ignored`.
+    #[test]
+    #[ignore = "downloads from github.com"]
+    fn the_published_release_is_the_project_s() -> Result<()> {
+        let into = tempfile::tempdir()?;
+        let folder = into.path().join("update");
+        let source = Source::github();
+        let manifest = latest(&source, &folder, crate::signature::KEYS)?;
+        assert_eq!(manifest.target, crate::TARGET);
+        download(&source, &folder, &manifest)
+    }
+
     #[test]
     fn a_release_is_looked_up_and_downloaded() -> Result<()> {
         let published = tempfile::tempdir()?;
